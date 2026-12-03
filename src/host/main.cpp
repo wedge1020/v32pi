@@ -188,6 +188,7 @@ int main( int argc, char** argv )
         { FileStorage bf( bios ); C->LoadBios( bf, bios ); }
 
         FileStorage cartFile( cart );
+        if( !cart.empty() && !cartFile.Ok() ) { fprintf( stderr, "v32pi: cannot open cartridge '%s'\n", cart.c_str() ); return 2; }
         if( !cart.empty() ) C->LoadCartridge( cartFile, cart );   // fully loaded into RAM here
 
         FileStorage cardFile( card, true );
