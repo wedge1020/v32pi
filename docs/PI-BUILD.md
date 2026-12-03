@@ -12,12 +12,40 @@ The core uses `std::string`, `std::vector` and `<fstream>` headers, so the kerne
 
     git clone --recursive https://github.com/smuehlst/circle-stdlib.git
     cd circle-stdlib
-    ./configure -r 5 -p aarch64-none-elf-        # Pi 5;  -r 4 for a Pi 4;  see ./configure -h
+    ./configure -r 5 -p aarch64-none-elf- --aarch64      # Pi 5;  -r 4 for a Pi 4;  see ./configure -h
     make
 
-`-p` is your cross compiler's prefix (an Arm GNU toolchain "aarch64-none-elf", which has a C++ library, works;
-otherwise add `--libcxx`). Circle's own `doc/stdlib-support.txt` explains the options. If the kernel does not fit,
-add `--kernel-max-size 8`.
+`-p` is your cross compiler's prefix. Use Arm's **GNU toolchain `aarch64-none-elf`, version 15 or later**: it brings
+its own C++ library, so `--libcxx` should not be needed (it triggers a long LLVM build; not yet confirmed on this
+project, update this line once a build has finished). Circle's own
+`doc/stdlib-support.txt` explains the options. If the kernel does not fit, add `--kernel-max-size 8`.
+Give `--aarch64` explicitly; automatic detection depends on the compiler named by `CC`.
+
+Do not use a distribution's native compiler (Debian's `aarch64-linux-gnu-`): it has no bare-metal C++ library, so
+you would need `--libcxx`, and that fails (see Troubleshooting).
+
+## Troubleshooting the toolchain and host setup
+
+These all came up on the first real build. Each looks like a problem with the project but is not.
+
+| What you see | Cause | Fix |
+|---|---|---|
+| `Circle sub-module not found` | `git clone` without submodules | `git submodule update --init --recursive` |
+| `mapfile: command not found` (macOS) | `configure` needs bash 4+; macOS has 3.2 | `brew install bash`, run `/opt/homebrew/bin/bash ./configure ...` |
+| `configure` prints `RASPBERRYPI=1`, `TOOLPREFIX=arm-none-eabi-`, `checking target system type... arm-none-circle`, and a "Remaining arguments" list that holds your options (macOS) | macOS's BSD `getopt` cannot parse GNU long options, so every option is ignored and you silently get a 32-bit Pi 1 build | `brew install gnu-getopt`, then `export PATH="/opt/homebrew/opt/gnu-getopt/bin:$PATH"` for `configure` **and** `make` |
+| `configure` uses `arm-none-eabi-gcc` | the 32-bit toolchain is the first one found, or `CC`/`CXX` are set in your environment | `-p aarch64-none-elf-`, `--aarch64`, and run `env -u CC -u CXX ./configure ...`; check `target system type... aarch64-none-circle` |
+| `makeinfo` not found during newlib | texinfo missing | `apt install texinfo` / `brew install texinfo` |
+| `aarch64-none-elf-gcc ... not found in the PATH` at the libc++ step | the libc++ CMake toolchain file hardcodes that prefix | install the real `aarch64-none-elf` toolchain (do not rename a native one) |
+| libunwind: `sys/syscall.h: No such file` | a Linux-hosted compiler predefines `__linux__` | same: use the bare-metal toolchain |
+| libc++: `Libc++ only supports GCC 15 and later`, then walls of errors about `__is_const`, `__decay`, `__builtin_operator_new` | `--libcxx` fetches current LLVM libc++, which needs GCC 15 or clang | use the Arm toolchain 15+ without `--libcxx` |
+| `cd: .../build/circle-newlib: No such file` | `build/` was deleted | `mkdir -p build/circle-newlib` (`configure` expects the folder to exist; clean it out instead of deleting `build/`) |
+| `../../Config.mk: No such file` in `samples/v32pi` | circle-stdlib not configured, or v32pi built outside `samples/` | `./configure` and `make` in circle-stdlib first; build only as `samples/v32pi` |
+
+To start a configuration again: `make mrproper` (or remove `build/circle-newlib`, then `mkdir -p` it again), then
+`./configure` again. A wrong first `configure` leaves cached choices behind.
+
+Checks that save time: `aarch64-none-elf-gcc --version` prints 15 or later; the `configure` output says
+`target system type... aarch64-none-circle` and `checking for gcc... aarch64-none-elf-gcc`.
 
 ## 2. v32pi
 

@@ -9,6 +9,8 @@ The development history of `v32pi`, newest first. The current behaviour is descr
 - `pi/`: the Circle kernel for milestone 1 (frame buffer on HDMI, vsync, embedded BIOS and optional cartridge),
   `pi/install.sh`, docs/PI-BUILD.md. Untested on hardware.
 - A cartridge path that cannot be opened is reported as such.
+- docs/PI-BUILD.md: toolchain requirements (Arm `aarch64-none-elf` 15+, no `--libcxx`, GNU getopt and bash 4 on
+  macOS, submodules) and a troubleshooting table from the first real build.
 
 ## 20261203-dev: rotated quads, screen bands, comparison with the desktop emulator
 

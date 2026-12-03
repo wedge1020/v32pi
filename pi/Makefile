@@ -1,7 +1,7 @@
 # Builds inside circle-stdlib: pi/install.sh copies this directory to circle-stdlib/samples/v32pi, stages the
 # console core and the BIOS there, then:  cd circle-stdlib/samples/v32pi && make
 ifeq ($(wildcard ../../Config.mk),)
-$(error ../../Config.mk not found. This Makefile only works as circle-stdlib/samples/v32pi, after ./configure has been run in circle-stdlib: run pi/install.sh first (see docs/PI-BUILD.md))
+$(error ../../Config.mk not found: circle-stdlib is not configured. Run ./configure and make in the circle-stdlib directory first, and build here only as circle-stdlib/samples/v32pi (see docs/PI-BUILD.md))
 endif
 include ../../Config.mk
 
