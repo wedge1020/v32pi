@@ -115,3 +115,19 @@ A maximum-size cartridge is bigger than most Pi 4s: up to 256 textures of 1024x1
 How the Pi would ever format a blank memory card stick; when to save the card (see `docs/MEDIA.md`); hot swap
 of the sticks while running; whether a Pi 5 build is worth it (Circle supports it, but with no GPU path it
 only adds CPU headroom).
+
+
+## Checked against the desktop emulator (2026-12-03)
+
+Three macOS window screenshots of the DesktopEmulator (BIOS logo, Space Invaders++ menu, gameplay) were cut
+back to 640x360 (they are exactly 4x: the window content starts at about x=112, y=139 of a 2784x1728 image) and
+compared with v32pi frames and with v32sim `-r --fixed-clock --noextra --screenshot-at` shots.
+
+- **Silhouettes** (any pixel brighter than 60): logo 3 pixels different out of 10,567 lit; menu 0 out of 23,950,
+  identical in v32pi and v32sim; gameplay bunkers and score row differ by the same 388 pixels in both, which is
+  the damaged bunker in the screenshot (game state, not drawing).
+- **Colours cannot be compared** with window screenshots: macOS colour management changes them (the logo bar is
+  102,255,0 in the console and 146,252,77 in the screenshot). Exact pixel checks need the emulator's own
+  640x360 output, e.g. a modified `Callbacks` that writes the frame buffer, or a screenshot taken with the
+  display set to sRGB.
+- `tools/compare_shots.py` is the script used (paths are for this session; adjust the glob names and offsets).
