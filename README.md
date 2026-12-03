@@ -75,3 +75,15 @@ Design notes are in [docs/DESIGN.md](docs/DESIGN.md); the cartridge and card ima
 ## License
 
 BSD 3-Clause, see `LICENSE`. Circle is GPLv3 (parts GPLv2): a Pi image that links it is governed by the GPL.
+
+
+## Measuring on a Raspberry Pi running Linux
+
+The host harness builds and runs on a Pi under Linux too, so the rasterizer, the bands and the whole console can be
+timed on the real CPU before any bare-metal work:
+
+    CS=~/ComputerSoftware CART=~/SpaceInvaders.v32 sh tools/pi-linux-check.sh > pi-report.txt
+
+It prints the machine and clock, `make bench` at -O2 and -O3 (including the bands column for 4 cores), a real game
+run with 1, 2 and 4 bands, and the test results. (Linux timing is a good guide, not the final number: bare metal has
+no scheduler and no other processes, but the same memory system.)

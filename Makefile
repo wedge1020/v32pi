@@ -114,7 +114,8 @@ version:
 	sed -i.bak "s/^\(\*\*Version:\*\* \).*/\1$$v/" README.md && rm -f README.md.bak; \
 	echo "version $$v"
 
-ARCHDATE = $(shell sed -n 's/^#define V32PI_VERSION "\([0-9]*\).*/\1/p' inc/v32pi.h)
+# no '#' or backslashes inside $(shell): make 3.81 (macOS) takes the '#' for a comment
+ARCHDATE = $(shell grep 'V32PI_VERSION "' inc/v32pi.h | cut -d'"' -f2 | cut -c1-8)
 ARCHIVE ?= ../$(PROJ)-project-$(ARCHDATE).zip
 archive:
 	@rm -f $(ARCHIVE)
