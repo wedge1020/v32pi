@@ -26,7 +26,9 @@ CXXFLAGS ?= -O2
 PROJ     = v32pi
 BUILD    = build
 CS      ?= $(firstword $(wildcard ../ComputerSoftware ../ComputerSoftware-main))
-ifeq ($(CS),)
+# archive, version and clean only touch this project, so they do not need ComputerSoftware
+NEEDCS  = $(filter-out archive version clean,$(MAKECMDGOALS))
+ifeq ($(or $(CS),$(if $(MAKECMDGOALS),$(if $(NEEDCS),,x),)),)
 $(error ComputerSoftware not found: set CS=/path/to/ComputerSoftware)
 endif
 BIOS    ?= $(CS)/DesktopEmulator/Data/Bios/StandardBios.v32
@@ -36,7 +38,7 @@ CORESRC  = $(notdir $(wildcard $(CS)/DesktopEmulator/ConsoleLogic/*.cpp))
 COREOBJ  = $(addprefix $(BUILD)/core/,$(CORESRC:.cpp=.o))
 override CXXFLAGS += -Wall -Wextra -Wno-unused-parameter -Wno-misleading-indentation -I$(STAGE)/DesktopEmulator -Iinc -Isrc/host
 STD_CORE = -std=c++11
-STD_HOST = -std=c++14
+STD_HOST = -std=c++14 -pthread
 
 all: bin/$(PROJ)
 
@@ -64,7 +66,7 @@ $(BUILD)/main.o: src/host/main.cpp $(wildcard inc/*) $(wildcard src/host/*.hpp) 
 
 bin/$(PROJ): $(BUILD)/main.o $(COREOBJ)
 	@mkdir -p bin
-	$(CXX) $(LDFLAGS) -o $@ $^
+	$(CXX) -pthread $(LDFLAGS) -o $@ $^
 
 # ---- tests
 bin/raster_test: tests/raster_test.cpp inc/v32raster.hpp $(COREOBJ)
@@ -79,14 +81,18 @@ bin/raster_diff_test: tests/raster_diff_test.cpp inc/v32raster.hpp tests/ref_ras
 	@mkdir -p bin
 	$(CXX) $(STD_HOST) $(CXXFLAGS) -I tests -o $@ $< $(COREOBJ)
 
-bin/bench: tests/bench.cpp inc/v32raster.hpp tests/ref_raster.hpp $(COREOBJ)
+bin/band_test: tests/band_test.cpp inc/v32raster.hpp inc/v32frame.hpp $(COREOBJ)
+	@mkdir -p bin
+	$(CXX) $(STD_HOST) $(CXXFLAGS) -pthread -o $@ $< $(COREOBJ)
+
+bin/bench: tests/bench.cpp inc/v32raster.hpp inc/v32frame.hpp tests/ref_raster.hpp $(COREOBJ)
 	@mkdir -p bin
 	$(CXX) $(STD_HOST) $(CXXFLAGS) -I tests -o $@ $< $(COREOBJ)
 
 bench: bin/bench
 	@bin/bench
 
-test: all bin/raster_test bin/raster_diff_test bin/storage_test
+test: all bin/raster_test bin/raster_diff_test bin/storage_test bin/band_test
 	@sh tests/run_tests.sh bin
 
 run: all

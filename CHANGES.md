@@ -2,6 +2,20 @@
 
 The development history of `v32pi`, newest first. The current behaviour is described in `README.md` and `docs/`.
 
+## 20261203-dev: rotated quads, screen bands, comparison with the desktop emulator
+
+- **Rotated quads:** each row's covered span is found directly (three divisions per row, no per-pixel inside test),
+  the edge functions and the texture coordinates are stepped incrementally. A 4-quad full-screen rotation went from
+  about 21 ms to 11 ms (float reference 21 ms). Texture coordinates now step in double, so a sample within about
+  2e-3 texel of a texel edge may land on the other side than in the float reference; the diff test excuses those
+  (both are within their own error there).
+- **Screen bands:** `Rasterizer::SetTarget/SetBand`, `inc/v32frame.hpp` (`FrameList`: record a frame's commands,
+  replay them per band). Each core replays the whole frame into its own rows of one buffer. `v32pi --bands N`
+  does it on N threads; `tests/band_test.cpp` checks 1 to 8 bands (some on real threads) against one rasterizer,
+  pixel for pixel, and the boot hashes are the same with 3 bands. `make bench` has a bands column.
+- **Makefile:** `make archive`, `version` and `clean` no longer need ComputerSoftware.
+- **Desktop emulator comparison** (docs/DESIGN.md, `tools/compare_shots.py`): logo and menu agree within one level.
+
 ## 20261203-dev: faster rasterizer
 
 - **Rectangle path.** Quads that are axis-aligned in position and texture (sprites, glyphs, tiles, clears, zooms,

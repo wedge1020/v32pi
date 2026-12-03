@@ -1,13 +1,15 @@
 // Rasterizer benchmark: the plain float rasterizer against the fast one, on scenes up to the console's
 // worst case (9 x 640 x 360 pixels per frame). Host numbers only: a Pi 4 is several times slower.
 #include "ConsoleLogic/ExternalInterfaces.hpp"
-#include "v32raster.hpp"
+#include "v32frame.hpp"
 #include "ref_raster.hpp"
 #include <stdio.h>
 #include <time.h>
 #include <math.h>
 #include <vector>
 #include <functional>
+#include <thread>
+#include <string.h>
 
 using namespace V32;
 
@@ -47,8 +49,29 @@ template< class R > static double Run( const Scene& s, const uint32_t* tex, int 
     return dt / frames * 1000.0;
 }
 
+// the same scene drawn in N screen bands on N threads (the host has few cores; the Pi 4 has four)
+static double RunBands( const Scene& s, const uint32_t* tex, int frames, int N )
+{
+    static SW::Rasterizer Rs[ 4 ];
+    static uint32_t Shared[ 640 * 360 ];
+    SW::FrameList L;
+    L.Texture( tex ); L.Blend( s.mode ); L.Multiply( s.mc );
+    for( auto& q : s.quads ) L.Draw( q );
+    for( int i = 0; i < N; i++ ) { Rs[ i ].SetTarget( Shared ); Rs[ i ].ResetState(); Rs[ i ].SetBand( SW::BandEdge( i, N ), SW::BandEdge( i + 1, N ) ); }
+    double t0 = Now();
+    for( int f = 0; f < frames; f++ )
+    {
+        std::vector< std::thread > T;
+        for( int i = 1; i < N; i++ ) T.emplace_back( [ & ]( int k ) { L.Replay( Rs[ k ] ); }, i );
+        L.Replay( Rs[ 0 ] );
+        for( auto& t : T ) t.join();
+    }
+    return ( Now() - t0 ) / frames * 1000.0;
+}
+
 int main()
 {
+    unsigned Cores = std::thread::hardware_concurrency();
     std::vector< uint32_t > Tex( 1024 * 1024 );
     uint32_t n = 99;
     for( int i = 0; i < 1024 * 1024; i++ ) { n = n * 1664525u + 1013904223u; uint32_t a = ( n >> 28 ) < 6 ? 0 : ( n >> 28 ) < 13 ? 255 : ( n >> 20 ) & 255; Tex[ i ] = ( a << 24 ) | ( ( n >> 4 ) & 0xFFFFFF ); }
@@ -76,13 +99,15 @@ int main()
       for( int i = 0; i < 4; i++ ) s.quads.push_back( Rotated( 320, 180, 640, 360, 0.3f + i * 0.4f ) );
       scenes.push_back( s ); }
 
-    printf( "%-46s %9s %9s %9s %8s\n", "scene (per frame)", "px", "float ms", "fast ms", "speedup" );
+    const int N = Cores >= 4 ? 4 : Cores >= 2 ? 2 : 1;
+    printf( "%-46s %9s %9s %9s %8s %7s%d\n", "scene (per frame)", "px", "float ms", "fast ms", "speedup", "bands ", N );
     for( auto& s : scenes )
     {
         uint64_t p1, p2;
         double a = Run< SWRef::Rasterizer >( s, Tex.data(), 20, &p1 );
         double b = Run< SW::Rasterizer >( s, Tex.data(), 20, &p2 );
-        printf( "%-46s %9llu %9.2f %9.2f %7.1fx\n", s.name, (unsigned long long)p2, a, b, a / b );
+        double c = RunBands( s, Tex.data(), 20, N );
+        printf( "%-46s %9llu %9.2f %9.2f %7.1fx %8.2f\n", s.name, (unsigned long long)p2, a, b, a / b, c );
     }
     printf( "(frame budget at 60 Hz: 16.67 ms for everything, including the CPU emulation)\n" );
     return 0;

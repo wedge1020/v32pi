@@ -1,7 +1,7 @@
 // v32pi host harness: ConsoleLogic + software rasterizer, headless.
 //
 //   v32pi [--bios FILE|embedded] [--cart IMAGE] [--card IMAGE] [--frames N]
-//         [--out DIR] [--dump 60,300,...] [--press start@200+4]... [--hash]
+//         [--out DIR] [--bands N] [--dump 60,300,...] [--press start@200+4]... [--hash]
 //         [--fixed-clock] [-v] [--version]
 //
 // The BIOS is the one compiled into the program unless --bios names another.
@@ -9,7 +9,7 @@
 #include "ConsoleLogic/V32Console.hpp"
 #include "storage_file.hpp"
 #include "v32pi.h"
-#include "v32raster.hpp"
+#include "v32frame.hpp"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 #include <stdexcept>
+#include <thread>
 
 using namespace V32;
 
@@ -29,6 +30,19 @@ extern "C" const uint8_t bios_start[], bios_end[];
 #endif
 
 static SW::Rasterizer* R;
+static int Bands = 1;                       // --bands N: draw each frame in N screen bands on N threads
+static SW::Rasterizer* BandR[ 8 ];          // BandR[ 0 ] is R
+static SW::FrameList* Frame;
+
+static void Flush()                         // replay what was recorded, one band per thread
+{
+    if( Bands <= 1 || Frame->Size() == 0 ) return;
+    std::vector< std::thread > T;
+    for( int i = 1; i < Bands; i++ ) T.emplace_back( [ i ]() { Frame->Replay( *BandR[ i ] ); } );
+    Frame->Replay( *BandR[ 0 ] );
+    for( auto& t : T ) t.join();
+    Frame->Empty();
+}
 static std::vector< uint32_t* > Textures( 256, nullptr );   // cartridge textures
 static uint32_t* BiosTexture = nullptr;
 static int Selected = -1;
@@ -36,19 +50,20 @@ static int Verbose = 0;
 
 static uint32_t* TexSlot( int id ) { return id < 0 ? BiosTexture : Textures[ id ]; }
 
-static void CB_Clear( GPUColor c )            { R->Clear( c ); }
-static void CB_Draw( GPUQuad& q )             { R->Draw( q ); }
-static void CB_Mul( GPUColor c )              { R->SetMultiply( c ); }
-static void CB_Blend( int m )                 { R->SetBlend( m - 0x20 ); }
-static void CB_Select( int id )               { Selected = id; R->SetTexture( TexSlot( id ) ); }
+static void CB_Clear( GPUColor c )            { if( Bands > 1 ) Frame->Clear( c ); else R->Clear( c ); }
+static void CB_Draw( GPUQuad& q )             { if( Bands > 1 ) Frame->Draw( q ); else R->Draw( q ); }
+static void CB_Mul( GPUColor c )              { if( Bands > 1 ) Frame->Multiply( c ); else R->SetMultiply( c ); }
+static void CB_Blend( int m )                 { if( Bands > 1 ) Frame->Blend( m - 0x20 ); else R->SetBlend( m - 0x20 ); }
+static void CB_Select( int id )               { Selected = id; if( Bands > 1 ) Frame->Texture( TexSlot( id ) ); else R->SetTexture( TexSlot( id ) ); }
 static void CB_Load( int id, void* p )
 {
+    Flush();                                // textures must not change under recorded commands
     uint32_t*& s = id < 0 ? BiosTexture : Textures[ id ];
     if( !s ) s = (uint32_t*)malloc( 1024 * 1024 * 4 );
     memcpy( s, p, 1024 * 1024 * 4 );
 }
-static void CB_UnloadCart()  { for( auto& t : Textures ) { free( t ); t = nullptr; } }
-static void CB_UnloadBios()  { free( BiosTexture ); BiosTexture = nullptr; }
+static void CB_UnloadCart()  { Flush(); for( auto& t : Textures ) { free( t ); t = nullptr; } }
+static void CB_UnloadBios()  { Flush(); free( BiosTexture ); BiosTexture = nullptr; }
 static void CB_Log( const std::string& s )   { if( Verbose ) fprintf( stderr, "[v32] %s\n", s.c_str() ); }
 static void CB_Throw( const std::string& s ) { throw std::runtime_error( s ); }
 
@@ -118,6 +133,7 @@ int main( int argc, char** argv )
         if( a == "--bios" ) bios = next();
         else if( a == "--cart" ) cart = next();
         else if( a == "--out" ) out = next();
+        else if( a == "--bands" ) { Bands = atoi( next().c_str() ); if( Bands < 1 || Bands > 8 ) { fprintf( stderr, "--bands: 1 to 8\n" ); return 2; } }
         else if( a == "--card" ) card = next();
         else if( a == "--frames" ) frames = atoi( next().c_str() );
         else if( a == "-v" ) Verbose = 1;
@@ -142,6 +158,9 @@ int main( int argc, char** argv )
     }
 
     R = new SW::Rasterizer();
+    Frame = new SW::FrameList();
+    BandR[ 0 ] = R;
+    for( int i = 1; i < 8; i++ ) { BandR[ i ] = new SW::Rasterizer(); BandR[ i ]->SetTarget( R->Framebuffer ); }
     Callbacks::ClearScreen = CB_Clear;
     Callbacks::DrawQuad = CB_Draw;
     Callbacks::SetMultiplyColor = CB_Mul;
@@ -196,6 +215,7 @@ int main( int argc, char** argv )
             C->SetCurrentTime( lt.tm_hour, lt.tm_min, lt.tm_sec );
         }
 
+        for( int i = 0; i < Bands; i++ ) BandR[ i ]->SetBand( SW::BandEdge( i, Bands ), SW::BandEdge( i + 1, Bands ) );
         C->SetPower( true );
 
         for( int f = 0; f < frames; f++ )
@@ -209,6 +229,7 @@ int main( int argc, char** argv )
             R->PixelsWritten = 0; R->QuadsDrawn = 0;
             double t0 = Now();
             C->RunNextFrame();
+            Flush();
             double dt = Now() - t0;     // includes CPU emulation; rasterizer is inline in it
             rasterTime += dt; if( dt > worstFrame ) worstFrame = dt;
 

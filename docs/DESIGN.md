@@ -67,10 +67,13 @@ done in software, by `inc/v32raster.hpp`:
   | 9 layers 640x360, alpha (the console's maximum) | 2,073,600 | 60 ms | 12 ms |
   | 4 rotated quads of about 640x360 | 646,442 | 22 ms | 17 ms |
 
+  After the rotated-path rewrite (spans, incremental edges and texture coordinates): rotated quads 11 ms (float 21 ms).
+  With the frame split into screen bands on 2 host threads: 9 layers 8 to 10 ms, rotated 7 ms (noisy, 2 shared cores).
+
   Ordinary frames are cheap. The console's own maximum (9 full-screen layers) and full-screen rotation are not
   yet cheap enough for a 16.7 ms frame even here; the benchmark texture has random alpha, which is the worst
-  case for the opaque/transparent branches. Still to do: an incremental (span) version of the rotated path,
-  NEON for the copy and blend loops, and splitting the screen into bands over the Pi's four cores.
+  case for the opaque/transparent branches. Still to do: NEON for the copy and blend loops (needs a Pi or an ARM emulator to test; none here), and the Circle
+  multicore glue that runs `FrameList::Replay` per core.
 - Output: 640x360 does not fit a standard HDMI mode. Plan: ask for 1280x720 and scale by 2 while writing the
   frame buffer, with a virtual height of twice that for page flipping and `WaitForVerticalSync`. **Untried.**
 
@@ -119,15 +122,17 @@ only adds CPU headroom).
 
 ## Checked against the desktop emulator (2026-12-03)
 
-Three macOS window screenshots of the DesktopEmulator (BIOS logo, Space Invaders++ menu, gameplay) were cut
-back to 640x360 (they are exactly 4x: the window content starts at about x=112, y=139 of a 2784x1728 image) and
-compared with v32pi frames and with v32sim `-r --fixed-clock --noextra --screenshot-at` shots.
+Full-screen macOS screenshots of the DesktopEmulator (BIOS logo, Space Invaders++ menu, gameplay) were compared with
+v32pi frames. A full-screen capture is the 640x360 picture stretched over the whole screen, so a nearest resize back
+to 640x360 recovers it. macOS tags the capture as Display P3, so the v32pi pixels are converted from sRGB to P3
+before comparing (the logo bar 102,255,0 becomes 146,252,77, which is what the screenshot holds).
 
-- **Silhouettes** (any pixel brighter than 60): logo 3 pixels different out of 10,567 lit; menu 0 out of 23,950,
-  identical in v32pi and v32sim; gameplay bunkers and score row differ by the same 388 pixels in both, which is
-  the damaged bunker in the screenshot (game state, not drawing).
-- **Colours cannot be compared** with window screenshots: macOS colour management changes them (the logo bar is
-  102,255,0 in the console and 146,252,77 in the screenshot). Exact pixel checks need the emulator's own
-  640x360 output, e.g. a modified `Callbacks` that writes the frame buffer, or a screenshot taken with the
-  display set to sRGB.
-- `tools/compare_shots.py` is the script used (paths are for this session; adjust the glob names and offsets).
+- **Logo and menu:** every lit pixel agrees within one level after the conversion (menu 23,955 pixels, max
+  difference 0.4; logo 10,573 pixels, max 0.6), and the silhouettes agree exactly except 6 pixels in the logo.
+  The menu title animates; it matches at the frames where it has the same phase.
+- **Gameplay:** the bunkers and score row differ by 388 pixels, the same count in v32pi and v32sim, which is the
+  damaged bunker of a game that had been played, not drawing.
+- **Window screenshots** (not full screen) are scaled 4x with the window frame, and need the offset found by hand
+  (about x=112, y=139 in a 2784x1728 capture); the full-screen route is easier.
+- Not yet covered: rotated quads, additive and subtractive blending, tinted multiply colours. They need a cart that uses them.
+- `tools/compare_shots.py SHOT.png frame.ppm` does the comparison.

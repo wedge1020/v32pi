@@ -55,8 +55,8 @@ static GPUQuad RandomQuad( int kind )
 
 // A sample that falls within 2e-3 texel of a texel boundary is a coin toss for float arithmetic (the float
 // reference loses about 5e-5 texel there); the fast path computes it exactly from the snapped positions.
-// MarkTies sets Mask for every pixel that an axis-aligned quad covers at such a place. (It is not needed for
-// rotated quads: both rasterizers interpolate in float there and agreed on every sample.)
+// MarkTies sets Mask for every pixel that an axis-aligned quad covers at such a place; MarkTiesRot does the same
+// for any quad, interpolating each triangle in double.
 static void MarkTies( const GPUQuad& q, std::vector< char >& Mask )
 {
     auto sn = []( float v ) { return (double)lrintf( v * 256.0f ) / 256.0; };
@@ -75,6 +75,37 @@ static void MarkTies( const GPUQuad& q, std::vector< char >& Mask )
             double v = ( q.Vertices[ 0 ].texture_y + ( cy - Y0 ) * ( (double)q.Vertices[ 2 ].texture_y - q.Vertices[ 0 ].texture_y ) / ( Y1 - Y0 ) ) * 1024;
             if( fabs( u - round( u ) ) < 2e-3 || fabs( v - round( v ) ) < 2e-3 ) Mask[ y * 640 + x ] = 1;
         }
+}
+
+static void MarkTiesRot( const GPUQuad& q, std::vector< char >& Mask )
+{
+    const int T[ 2 ][ 3 ] = { { 0, 1, 2 }, { 1, 2, 3 } };
+    for( int t = 0; t < 2; t++ )
+    {
+        double X[ 3 ], Y[ 3 ], U[ 3 ], V[ 3 ];
+        for( int i = 0; i < 3; i++ )
+        {
+            const GPUPoint& p = q.Vertices[ T[ t ][ i ] ];
+            X[ i ] = (double)lrintf( p.x * 256.0f ); Y[ i ] = (double)lrintf( ( 360.0f - p.y ) * 256.0f ); U[ i ] = p.texture_x; V[ i ] = p.texture_y;
+        }
+        double A = ( X[ 1 ] - X[ 0 ] ) * ( Y[ 2 ] - Y[ 0 ] ) - ( Y[ 1 ] - Y[ 0 ] ) * ( X[ 2 ] - X[ 0 ] );
+        if( A == 0 ) continue;
+        double minx = fmin( X[ 0 ], fmin( X[ 1 ], X[ 2 ] ) ), maxx = fmax( X[ 0 ], fmax( X[ 1 ], X[ 2 ] ) );
+        double miny = fmin( Y[ 0 ], fmin( Y[ 1 ], Y[ 2 ] ) ), maxy = fmax( Y[ 0 ], fmax( Y[ 1 ], Y[ 2 ] ) );
+        int x0 = (int)floor( minx / 256 ), x1 = (int)floor( maxx / 256 ), y0 = (int)floor( miny / 256 ), y1 = (int)floor( maxy / 256 );
+        if( x0 < 0 ) x0 = 0; if( y0 < 0 ) y0 = 0; if( x1 > 639 ) x1 = 639; if( y1 > 359 ) y1 = 359;
+        for( int y = y0; y <= y1; y++ )
+            for( int x = x0; x <= x1; x++ )
+            {
+                double px = x * 256.0 + 128, py = y * 256.0 + 128;
+                double w0 = ( ( X[ 2 ] - X[ 1 ] ) * ( py - Y[ 1 ] ) - ( Y[ 2 ] - Y[ 1 ] ) * ( px - X[ 1 ] ) ) / A;
+                double w1 = ( ( X[ 0 ] - X[ 2 ] ) * ( py - Y[ 2 ] ) - ( Y[ 0 ] - Y[ 2 ] ) * ( px - X[ 2 ] ) ) / A;
+                double w2 = 1.0 - w0 - w1;
+                if( w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9 ) continue;
+                double u = ( w0 * U[ 0 ] + w1 * U[ 1 ] + w2 * U[ 2 ] ) * 1024, v = ( w0 * V[ 0 ] + w1 * V[ 1 ] + w2 * V[ 2 ] ) * 1024;
+                if( fabs( u - round( u ) ) < 2e-3 || fabs( v - round( v ) ) < 2e-3 ) Mask[ ( 359 - y ) * 640 + x ] = 1;
+            }
+    }
 }
 
 template< class R > static void SetUp( R& r, const uint32_t* tex, int mode, GPUColor mc )
@@ -116,7 +147,7 @@ int main()
         SetUp( Fast, Coord.data(), 0, Col( 255, 255, 255, 255 ) ); SetUp( Ref, Coord.data(), 0, Col( 255, 255, 255, 255 ) );
         for( auto& q : qs ) { Fast.Draw( q ); Ref.Draw( q ); }
         std::vector< char > Skip( 640 * 360, 0 );       // pixels where some quad samples at a texel boundary
-        if( kind != 2 ) for( auto& q : qs ) MarkTies( q, Skip );
+        for( auto& q : qs ) { if( kind != 2 ) MarkTies( q, Skip ); else MarkTiesRot( q, Skip ); }
         {
             int bad = 0;
             for( int i = 0; i < 640 * 360; i++ )
@@ -140,7 +171,7 @@ int main()
             Fast.Draw( q ); Ref.Draw( q );
 
             std::vector< char > Tie( 640 * 360, 0 );
-            if( kind != 2 ) MarkTies( q, Tie );
+            if( kind != 2 ) MarkTies( q, Tie ); else MarkTiesRot( q, Tie );
             for( int i = 0; i < 640 * 360; i++ )
             {
                 uint32_t a = Fast.Framebuffer[ i ], b = Ref.Framebuffer[ i ];

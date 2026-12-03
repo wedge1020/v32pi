@@ -43,11 +43,23 @@ namespace SW
             uint32_t QuadsDrawn;
             uint32_t RectangleQuads;    // how many of them took the rectangle path
 
-            Rasterizer() { Reset(); }
+            Rasterizer() : Target( Framebuffer ), BandY0( 0 ), BandY1( H ) { Reset(); }
+
+            // Several rasterizers may draw into one buffer, each only in its own rows [Y0,Y1) (counted from the top):
+            // every one replays the whole frame's commands and the rows do not overlap, so they can run on
+            // different cores without locks and the result is the same as drawing the whole screen.
+            void SetTarget( uint32_t* Pixels ) { Target = Pixels; }
+            void SetBand( int Y0, int Y1 ) { BandY0 = Y0 < 0 ? 0 : Y0; BandY1 = Y1 > H ? H : Y1; }
 
             void Reset()
             {
-                for( int i = 0; i < W * H; i++ ) Framebuffer[ i ] = 0xFF000000u;
+                for( int i = 0; i < W * H; i++ ) Target[ i ] = 0xFF000000u;
+                ResetState();
+            }
+
+            // everything but the pixels
+            void ResetState()
+            {
                 Texture = 0;
                 Mode = BlendAlpha;
                 SetMulBytes( 255, 255, 255, 255 );
@@ -94,6 +106,8 @@ namespace SW
             }
 
         private:
+            uint32_t* Target;
+            int BandY0, BandY1;
             const uint32_t* Texture;
             bool SolidTexel = false;
             BlendMode Mode;
@@ -213,6 +227,8 @@ namespace SW
                 if( cy0 < 0 ) cy0 = 0;
                 if( cx1 > W - 1 ) cx1 = W - 1;
                 if( cy1 > H - 1 ) cy1 = H - 1;
+                if( cy0 < BandY0 ) cy0 = BandY0;
+                if( cy1 > BandY1 - 1 ) cy1 = BandY1 - 1;
                 if( cx0 > cx1 || cy0 > cy1 ) return true;
 
                 // texel index per column and per row: floor( texel coordinate ), u in 1/65536 texel units
@@ -230,7 +246,7 @@ namespace SW
 
                 for( int y = cy0; y <= cy1; y++ )
                 {
-                    uint32_t* Row = &Framebuffer[ y * W ];
+                    uint32_t* Row = &Target[ y * W ];
 
                     if( SolidTexel )
                     {
@@ -345,6 +361,8 @@ namespace SW
                 if( y0 < 0 ) y0 = 0;
                 if( x1 > W - 1 ) x1 = W - 1;
                 if( y1 > H - 1 ) y1 = H - 1;
+                if( y0 < H - BandY1 ) y0 = H - BandY1;              // GL rows count from the bottom
+                if( y1 > H - 1 - BandY0 ) y1 = H - 1 - BandY0;
 
                 // edge i is opposite vertex i; zero-weight pixels count only on top/left edges
                 const int64_t b0 = IsTopLeft( v1, v2 ) ? 0 : 1;
@@ -352,38 +370,77 @@ namespace SW
                 const int64_t b2 = IsTopLeft( v0, v1 ) ? 0 : 1;
                 const float InvArea = 1.0f / (float)Area;
 
+                // the three edge functions are linear in x: per row find the covered span with
+                // three divisions, then step them by constant increments (exact integers)
+                const int64_t s0 = -( v2.Y - v1.Y ) * 256, s1 = -( v0.Y - v2.Y ) * 256, s2 = -( v1.Y - v0.Y ) * 256;
+                const int64_t px0 = (int64_t)x0 * 256 + 128;
+
                 for( int y = y0; y <= y1; y++ )
                 {
                     int64_t py = (int64_t)y * 256 + 128;
-                    uint32_t* Row = &Framebuffer[ ( H - 1 - y ) * W ];
+                    uint32_t* Row = &Target[ ( H - 1 - y ) * W ];
 
-                    for( int x = x0; x <= x1; x++ )
+                    int64_t a0 = Edge( v1, v2, px0, py ), a1 = Edge( v2, v0, px0, py ), a2 = Edge( v0, v1, px0, py );
+                    int xl = x0, xr = x1;
+                    if( !Span( a0, s0, b0, x0, xl, xr ) || !Span( a1, s1, b1, x0, xl, xr ) || !Span( a2, s2, b2, x0, xl, xr ) ) continue;
+
+                    int64_t w0 = a0 + s0 * ( xl - x0 ), w1 = a1 + s1 * ( xl - x0 ), w2 = a2 + s2 * ( xl - x0 );
+
+                    // texture coordinates are linear in x too: evaluate them at the span start from the weights, then
+                    // step in double (the step error is about 1e-12 texel, far below the float reference's own)
+                    double fu = 0, fv = 0, du = 0, dv = 0;
+                    if( !SolidTexel )
                     {
-                        int64_t px = (int64_t)x * 256 + 128;
-                        int64_t w0 = Edge( v1, v2, px, py );
-                        int64_t w1 = Edge( v2, v0, px, py );
-                        int64_t w2 = Edge( v0, v1, px, py );
+                        const double k = (double)InvArea * TextureSize;
+                        fu = ( (double)w0 * v0.U + (double)w1 * v1.U + (double)w2 * v2.U ) * k;
+                        fv = ( (double)w0 * v0.V + (double)w1 * v1.V + (double)w2 * v2.V ) * k;
+                        du = ( (double)s0 * v0.U + (double)s1 * v1.U + (double)s2 * v2.U ) * k;
+                        dv = ( (double)s0 * v0.V + (double)s1 * v1.V + (double)s2 * v2.V ) * k;
+                    }
 
-                        if( w0 < b0 || w1 < b1 || w2 < b2 ) continue;
-
-                        uint32_t Texel;
-                        if( SolidTexel )
-                            Texel = 0xFFFFFFFFu;
-                        else
-                        {
-                            float u = ( (float)w0 * v0.U + (float)w1 * v1.U + (float)w2 * v2.U ) * InvArea;
-                            float v = ( (float)w0 * v0.V + (float)w1 * v1.V + (float)w2 * v2.V ) * InvArea;
-                            int tx = (int)floorf( u * TextureSize );
-                            int ty = (int)floorf( v * TextureSize );
-                            if( tx < 0 ) tx = 0; else if( tx > TextureSize - 1 ) tx = TextureSize - 1;
-                            if( ty < 0 ) ty = 0; else if( ty > TextureSize - 1 ) ty = TextureSize - 1;
-                            Texel = Texture[ ty * TextureSize + tx ];
-                        }
-
+                    for( int x = xl; x <= xr; x++, fu += du, fv += dv )
+                    {
+                        uint32_t Texel = 0xFFFFFFFFu;
+                        if( !SolidTexel ) Texel = Texture[ TexIndexD( fv ) * TextureSize + TexIndexD( fu ) ];
                         Row[ x ] = Blend( Row[ x ], Texel );
                         PixelsWritten++;
                     }
                 }
+            }
+
+            static inline int TexIndexD( double f )     // f = coordinate * TextureSize
+            {
+                if( !( f > 0.0 ) ) return 0;
+                if( f >= (double)( TextureSize - 1 ) ) return TextureSize - 1;
+                return (int)f;
+            }
+
+            // floor( c * TextureSize ) clamped to the texture, without a library call
+            static inline int TexIndex( float c )
+            {
+                float f = c * (float)TextureSize;
+                if( !( f > 0.0f ) ) return 0;                     // also catches NaN
+                if( f >= (float)( TextureSize - 1 ) ) return TextureSize - 1;
+                return (int)f;                                    // truncation = floor for f >= 0
+            }
+
+            // narrow [xl,xr] to the x with w0 + s * (x - base) >= bias (w0 is the value at x = base).
+            static bool Span( int64_t w0, int64_t s, int64_t bias, int base, int& xl, int& xr )
+            {
+                if( s == 0 ) return w0 >= bias;
+                if( s > 0 )
+                {
+                    int64_t n = w0 >= bias ? 0 : ( bias - w0 + s - 1 ) / s;      // first step that satisfies it
+                    int64_t x = base + n;
+                    if( x > xl ) { if( x > xr ) return false; xl = (int)x; }
+                }
+                else
+                {
+                    int64_t n = w0 < bias ? -1 : ( w0 - bias ) / ( -s );         // last step that satisfies it
+                    int64_t x = base + n;
+                    if( x < xr ) { if( x < xl ) return false; xr = (int)x; }
+                }
+                return xl <= xr;
             }
     };
 }
