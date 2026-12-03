@@ -2,6 +2,14 @@
 
 The development history of `v32pi`, newest first. The current behaviour is described in `README.md` and `docs/`.
 
+## 20261203-dev: Pi 5 measurements, bare-metal milestone 1
+
+- Measured on a Raspberry Pi 5 under Linux at 1.5 GHz (docs/DESIGN.md): Space Invaders++ takes 3.5 ms per frame on
+  one core and 1.25 ms with 4 bands; the 9-layer worst case 16.5 ms on one core and 4.4 ms with 4 bands.
+- `pi/`: the Circle kernel for milestone 1 (frame buffer on HDMI, vsync, embedded BIOS and optional cartridge),
+  `pi/install.sh`, docs/PI-BUILD.md. Untested on hardware.
+- A cartridge path that cannot be opened is reported as such.
+
 ## 20261203-dev: rotated quads, screen bands, comparison with the desktop emulator
 
 - **Rotated quads:** each row's covered span is found directly (three divisions per row, no per-pixel inside test),

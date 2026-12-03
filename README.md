@@ -87,3 +87,7 @@ timed on the real CPU before any bare-metal work:
 It prints the machine and clock, `make bench` at -O2 and -O3 (including the bands column for 4 cores), a real game
 run with 1, 2 and 4 bands, and the test results. (Linux timing is a good guide, not the final number: bare metal has
 no scheduler and no other processes, but the same memory system.)
+
+## Bare metal
+
+`pi/` holds the Circle kernel (milestone 1: BIOS and an optional embedded cartridge on HDMI); see docs/PI-BUILD.md.

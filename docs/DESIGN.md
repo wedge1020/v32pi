@@ -70,6 +70,11 @@ done in software, by `inc/v32raster.hpp`:
   After the rotated-path rewrite (spans, incremental edges and texture coordinates): rotated quads 11 ms (float 21 ms).
   With the frame split into screen bands on 2 host threads: 9 layers 8 to 10 ms, rotated 7 ms (noisy, 2 shared cores).
 
+  Raspberry Pi 5 under Linux (1.5 GHz, `tools/pi-linux-check.sh`): the same scenes take 0.39 ms (glyphs), 1.7 ms
+  (tiles), 16.5 ms (9 layers alpha), 29.5 ms (9 layers tinted), 10.6 ms (rotated) on one core and 0.25, 0.5, 4.4,
+  7.5 and 2.9 ms on 4 bands (3.8x). Space Invaders++, whole frame: 3.5 ms on one core, 1.25 ms on 4 bands. `-O3`
+  made no difference. A Pi 4 core is slower than a Pi 5 core (not measured).
+
   Ordinary frames are cheap. The console's own maximum (9 full-screen layers) and full-screen rotation are not
   yet cheap enough for a 16.7 ms frame even here; the benchmark texture has random alpha, which is the worst
   case for the opaque/transparent branches. Still to do: NEON for the copy and blend loops (needs a Pi or an ARM emulator to test; none here), and the Circle
