@@ -12,13 +12,16 @@ The core uses `std::string`, `std::vector` and `<fstream>` headers, so the kerne
 
     git clone --recursive https://github.com/smuehlst/circle-stdlib.git
     cd circle-stdlib
-    ./configure -r 5 -p aarch64-none-elf- --aarch64      # Pi 5;  -r 4 for a Pi 4;  see ./configure -h
+    ./configure -r 5 -p aarch64-none-elf- --aarch64 --kernel-max-size 8   # Pi 5;  -r 4 for a Pi 4;  see ./configure -h
     make
 
 `-p` is your cross compiler's prefix. Use Arm's **GNU toolchain `aarch64-none-elf`, version 15 or later**: it brings
-its own C++ library, so `--libcxx` should not be needed (it triggers a long LLVM build; not yet confirmed on this
-project, update this line once a build has finished). Circle's own
-`doc/stdlib-support.txt` explains the options. If the kernel does not fit, add `--kernel-max-size 8`.
+its own C++ library, so `--libcxx` is not needed (it triggers a long LLVM build). Confirmed 2026-12-03: macOS,
+Arm GNU Toolchain 15.3.Rel2, Pi 5, no `--libcxx`: circle-stdlib and v32pi both build, `kernel_2712.img` is 3,892,808
+bytes (4,135,720 with libc++). Circle's own `doc/stdlib-support.txt` explains the options.
+`--kernel-max-size 8` (megabytes; the default is 4, `KERNEL_MAX_SIZE=0x400000`) is recommended from the start: the
+embedded BIOS and cartridge use most of 4 MB, and an overflow shows up as a linker region error. Changing it means
+cleaning and rebuilding circle-stdlib.
 Give `--aarch64` explicitly; automatic detection depends on the compiler named by `CC`.
 
 Do not use a distribution's native compiler (Debian's `aarch64-linux-gnu-`): it has no bare-metal C++ library, so
