@@ -122,7 +122,13 @@ archive:
 	zip -qr $(ARCHIVE) . -x 'bin/*' 'build/*' 'build-cmake/*' 'out/*' '*.zip' '.git/*'
 	@echo "wrote $(ARCHIVE)"
 
+# ---- bare metal: install into circle-stdlib and build there:  make pi CIRCLE_STDLIB=~/circle-stdlib [CART=game.v32]
+pi:
+	@test -n "$(CIRCLE_STDLIB)" || { echo "set CIRCLE_STDLIB=/path/to/circle-stdlib"; exit 1; }
+	sh pi/install.sh $(CIRCLE_STDLIB) $(CS) $(BIOS) $(CART)
+	$(MAKE) -C $(CIRCLE_STDLIB)/samples/v32pi
+
 clean:
 	rm -rf $(BUILD) bin out
 
-.PHONY: all debug test bench run patch-check version archive clean
+.PHONY: all debug test bench run patch-check version archive pi clean

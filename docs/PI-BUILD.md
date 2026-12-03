@@ -24,6 +24,10 @@ add `--kernel-max-size 8`.
     sh pi/install.sh ~/circle-stdlib ~/ComputerSoftware [StandardBios.v32] [SpaceInvaders.v32]
     cd ~/circle-stdlib/samples/v32pi && make
 
+or in one step from the v32pi directory: `make pi CIRCLE_STDLIB=~/circle-stdlib CS=~/ComputerSoftware CART=~/SpaceInvaders.v32`.
+`make` only works in `circle-stdlib/samples/v32pi` (it needs `../../Config.mk`, which circle-stdlib's `./configure`
+creates); running it inside this project's `pi/` directory stops with that message.
+
 `install.sh` copies the kernel sources, the rasterizer headers, the console core (patched with
 `patches/console-storage.patch`) and the BIOS (and cartridge) into `samples/v32pi`. Run it again after changing
 anything in v32pi. The result is `kernel_2712.img` (Pi 5) or `kernel8-rpi4.img` (Pi 4, 64-bit) in that directory.

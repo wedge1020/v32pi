@@ -7,6 +7,8 @@ set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 std=${1:?circle-stdlib directory}; cs=${2:?ComputerSoftware directory}
 bios=${3:-$cs/DesktopEmulator/Data/Bios/StandardBios.v32}; cart=${4:-}
+[ -d "$std/samples" ] || { echo "$std is not a circle-stdlib directory (no samples/)"; exit 1; }
+[ -f "$std/Config.mk" ] || echo "warning: $std/Config.mk is missing: run ./configure in $std (and make) before building v32pi"
 d="$std/samples/v32pi"
 rm -rf "$d"; mkdir -p "$d/stage/DesktopEmulator" "$d/inc"
 cp "$here"/pi/Makefile "$here"/pi/*.cpp "$here"/pi/*.h "$d/"
