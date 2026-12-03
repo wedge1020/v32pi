@@ -1,0 +1,472 @@
+diff -ruN DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.cpp DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.cpp
+--- DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.cpp
++++ DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.cpp
+@@ -47,7 +47,7 @@
+     // =============================================================================
+     
+     
+-    void WriteSignature( ostream& OutputFile, const char* Value )
++    void WriteSignature( StorageStream& OutputFile, const char* Value )
+     {
+         OutputFile.write( Value, 8 );
+     }
+diff -ruN DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.hpp DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.hpp
+--- DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.hpp
++++ DesktopEmulator/ConsoleLogic/AuxiliaryFunctions.hpp
+@@ -5,8 +5,7 @@
+     
+     // include C/C++ headers
+     #include <string>           // [ C++ STL ] Strings
+-    #include <iostream>         // [ C++ STL ] I/O Streams
+-    #include <fstream>          // [ C++ STL ] File streams
++    #include "Storage.hpp"
+ // *****************************************************************************
+ 
+ 
+@@ -26,7 +25,7 @@
+     // =============================================================================
+     
+     
+-    void WriteSignature( std::ostream& OutputFile, const char* Value );
++    void WriteSignature( StorageStream& OutputFile, const char* Value );
+     bool CheckSignature( char* Signature, const char* Expected );
+     
+     
+diff -ruN DesktopEmulator/ConsoleLogic/ExternalInterfaces.cpp DesktopEmulator/ConsoleLogic/ExternalInterfaces.cpp
+--- DesktopEmulator/ConsoleLogic/ExternalInterfaces.cpp
++++ DesktopEmulator/ConsoleLogic/ExternalInterfaces.cpp
+@@ -37,47 +37,4 @@
+         void( *LogLine )( const string& ) = nullptr;
+         void( *ThrowException )( const string& ) = nullptr;
+     }
+-    
+-    
+-    // =============================================================================
+-    //      WRAPPERS FOR PROPER FILE ACCESS ON UNICODE PATHS
+-    // =============================================================================
+-    
+-    
+-    void OpenInputFile( ifstream& InputFile, const string& FilePathUTF8, ios_base::openmode Mode )
+-    {
+-        #if defined(WINDOWS_OS)
+-          wstring_convert< codecvt_utf8_utf16< wchar_t > > Converter;
+-          wstring FilePathUTF16 = Converter.from_bytes( FilePathUTF8 );
+-          InputFile.open( FilePathUTF16.c_str(), Mode );
+-        #else
+-          InputFile.open( FilePathUTF8.c_str(), Mode );
+-        #endif
+-    }
+-    
+-    // -----------------------------------------------------------------------------
+-
+-    void OpenOutputFile( ofstream& OutputFile, const string& FilePathUTF8, ios_base::openmode Mode )
+-    {
+-        #if defined(WINDOWS_OS)
+-          wstring_convert< codecvt_utf8_utf16< wchar_t > > Converter;
+-          wstring FilePathUTF16 = Converter.from_bytes( FilePathUTF8 );
+-          OutputFile.open( FilePathUTF16.c_str(), Mode );
+-        #else
+-          OutputFile.open( FilePathUTF8.c_str(), Mode );
+-        #endif
+-    }
+-    
+-    // -----------------------------------------------------------------------------
+-
+-    void OpenInputOutputFile( fstream& IOFile, const string& FilePathUTF8, ios_base::openmode Mode )
+-    {
+-        #if defined(WINDOWS_OS)
+-          wstring_convert< codecvt_utf8_utf16< wchar_t > > Converter;
+-          wstring FilePathUTF16 = Converter.from_bytes( FilePathUTF8 );
+-          IOFile.open( FilePathUTF16.c_str(), Mode );
+-        #else
+-          IOFile.open( FilePathUTF8.c_str(), Mode );
+-        #endif
+-    }
+ }
+diff -ruN DesktopEmulator/ConsoleLogic/ExternalInterfaces.hpp DesktopEmulator/ConsoleLogic/ExternalInterfaces.hpp
+--- DesktopEmulator/ConsoleLogic/ExternalInterfaces.hpp
++++ DesktopEmulator/ConsoleLogic/ExternalInterfaces.hpp
+@@ -6,12 +6,11 @@
+     // include common vircon32 headers
+     #include "../VirconDefinitions/Constants.hpp"
+     #include "../VirconDefinitions/DataStructures.hpp"
++    #include "Storage.hpp"
+     
+     // include C/C++ headers
+     #include <string>         // [ C++ STL ] Strings
+     #include <stdexcept>      // [ C++ STL ] Exceptions
+-    #include <iostream>       // [ C++ STL ] I/O streams
+-    #include <fstream>        // [ C++ STL ] File streams
+ // *****************************************************************************
+ 
+ 
+@@ -112,30 +111,6 @@
+             CPUException() {};
+             virtual ~CPUException() noexcept {};
+     };
+-    
+-    
+-    // =============================================================================
+-    //      WRAPPERS FOR PROPER FILE ACCESS ON UNICODE PATHS
+-    // =============================================================================
+-    
+-    
+-    void OpenInputFile
+-    (
+-        std::ifstream& InputFile, const std::string& FilePathUTF8,
+-        std::ios_base::openmode Mode = std::ios_base::in
+-    );
+-    
+-    void OpenOutputFile
+-    (
+-        std::ofstream& OutputFile, const std::string& FilePathUTF8,
+-        std::ios_base::openmode Mode = std::ios_base::out
+-    );
+-    
+-    void OpenInputOutputFile
+-    (
+-        std::fstream& IOFile, const std::string& FilePathUTF8,
+-        std::ios_base::openmode Mode = std::ios_base::in | std::ios_base::out
+-    );
+ }
+ 
+ 
+diff -ruN DesktopEmulator/ConsoleLogic/Storage.hpp DesktopEmulator/ConsoleLogic/Storage.hpp
+--- DesktopEmulator/ConsoleLogic/Storage.hpp
++++ DesktopEmulator/ConsoleLogic/Storage.hpp
+@@ -0,0 +1,73 @@
++// Byte-addressable storage abstraction for the Vircon32 console logic.
++//
++// Replaces std::fstream so the core needs no filesystem. A Storage can be an
++// embedded memory block (BIOS), a regular file, or a raw block device such as
++// a USB mass-storage stick, where the image simply starts at byte 0.
++#ifndef STORAGE_HPP
++#define STORAGE_HPP
++
++#include <stdint.h>
++#include <stddef.h>
++
++namespace V32
++{
++    class Storage
++    {
++        public:
++            virtual ~Storage() {}
++            virtual uint64_t Size() = 0;
++            virtual bool Read( uint64_t Offset, void* Buffer, size_t Bytes ) = 0;
++            virtual bool Write( uint64_t Offset, const void* Buffer, size_t Bytes ) = 0;
++    };
++
++    // read-only view of a block of memory (embedded BIOS image)
++    class MemoryStorage: public Storage
++    {
++        public:
++            MemoryStorage( const void* Data, size_t Bytes ): Base( (const uint8_t*)Data ), Length( Bytes ) {}
++            virtual uint64_t Size() { return Length; }
++            virtual bool Read( uint64_t Offset, void* Buffer, size_t Bytes )
++            {
++                if( Offset + Bytes > Length ) return false;
++                for( size_t i = 0; i < Bytes; i++ ) ((uint8_t*)Buffer)[ i ] = Base[ Offset + i ];
++                return true;
++            }
++            virtual bool Write( uint64_t, const void*, size_t ) { return false; }
++        private:
++            const uint8_t* Base;
++            size_t Length;
++    };
++
++    // Tiny stand-in for the subset of std::fstream the console logic used:
++    // a position, sequential read/write, seek, and a sticky failure flag.
++    // After opening, the position is at the END (like ios::ate), so tellg()
++    // reports the size, exactly as the old code expected.
++    const int beg = 0;
++
++    class StorageStream
++    {
++        public:
++            explicit StorageStream( Storage* S ): Target( S ), Pos( S ? S->Size() : 0 ), Failed( S == 0 ) {}
++            bool fail() const { return Failed; }
++            bool is_open() const { return Target != 0; }
++            uint64_t tellg() const { return Pos; }
++            void seekg( int64_t Offset, int ) { Pos = (uint64_t)Offset; }
++            void seekp( int64_t Offset, int ) { Pos = (uint64_t)Offset; }
++            void seekp( int ) { Pos = 0; }
++            void read( char* Buffer, size_t Bytes )
++            {
++                if( Failed || !Target->Read( Pos, Buffer, Bytes ) ) Failed = true; else Pos += Bytes;
++            }
++            void write( const char* Buffer, size_t Bytes )
++            {
++                if( Failed || !Target->Write( Pos, Buffer, Bytes ) ) Failed = true; else Pos += Bytes;
++            }
++            void close() { Target = 0; }
++        private:
++            Storage* Target;
++            uint64_t Pos;
++            bool Failed;
++    };
++}
++
++#endif
+diff -ruN DesktopEmulator/ConsoleLogic/V32Console.cpp DesktopEmulator/ConsoleLogic/V32Console.cpp
+--- DesktopEmulator/ConsoleLogic/V32Console.cpp
++++ DesktopEmulator/ConsoleLogic/V32Console.cpp
+@@ -220,7 +220,7 @@
+     // =============================================================================
+     
+     
+-    void V32Console::LoadBios( const std::string& FilePath )
++    void V32Console::LoadBios( Storage& Source, const std::string& FilePath )
+     {
+         Callbacks::LogLine( "Loading bios" );
+         Callbacks::LogLine( "File path: \"" + FilePath + "\"" );
+@@ -229,11 +229,10 @@
+         UnloadBios();
+         
+         // open bios file
+-        ifstream InputFile;
+-        OpenInputFile( InputFile, FilePath, ios_base::binary | ios_base::ate );
++        StorageStream InputFile( &Source );
+         
+         if( InputFile.fail() )
+-          Callbacks::ThrowException( "Cannot open BIOS file" );
++          Callbacks::ThrowException( "Cannot read BIOS image" );
+         
+         // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+         // STEP 1: Load global information
+@@ -251,7 +250,7 @@
+           Callbacks::ThrowException( "Incorrect V32 file format (file is too small)" );
+         
+         // now we can safely read the global header
+-        InputFile.seekg( 0, ios_base::beg );
++        InputFile.seekg( 0, V32::beg );
+         ROMFileFormat::Header ROMHeader;
+         InputFile.read( (char*)(&ROMHeader), sizeof(ROMFileFormat::Header) );
+         
+@@ -438,7 +437,7 @@
+     // =============================================================================
+     
+     
+-    void V32Console::LoadCartridge( const std::string& FilePath )
++    void V32Console::LoadCartridge( Storage& Source, const std::string& FilePath )
+     {
+         Callbacks::LogLine( "Loading cartridge" );
+         Callbacks::LogLine( "File path: \"" + FilePath + "\"" );
+@@ -447,11 +446,10 @@
+         UnloadCartridge();
+         
+         // open cartridge file
+-        ifstream InputFile;
+-        OpenInputFile( InputFile, FilePath, ios_base::binary | ios_base::ate );
++        StorageStream InputFile( &Source );
+         
+         if( InputFile.fail() )
+-          Callbacks::ThrowException( "Cannot open cartridge file" );
++          Callbacks::ThrowException( "Cannot read cartridge image" );
+         
+         // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+         // STEP 1: Load global information
+@@ -469,7 +467,7 @@
+           Callbacks::ThrowException( "Incorrect V32 file format (file is too small)" );
+         
+         // now we can safely read the global header
+-        InputFile.seekg( 0, ios_base::beg );
++        InputFile.seekg( 0, V32::beg );
+         ROMFileFormat::Header ROMHeader;
+         InputFile.read( (char*)(&ROMHeader), sizeof(ROMFileFormat::Header) );
+         
+@@ -525,7 +523,8 @@
+         // check for correct file size
+         uint32_t SizeAfterAudioROM = ROMHeader.AudioROMLocation.StartOffset + ROMHeader.AudioROMLocation.Length;
+         
+-        if( FileBytes != SizeAfterAudioROM )
++        // (a raw device is usually larger than the image stored at its start)
++        if( FileBytes < SizeAfterAudioROM )
+           Callbacks::ThrowException( "Incorrect V32 file format (file size does not match indicated ROM contents)" );
+         
+         // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+@@ -724,17 +723,15 @@
+     // =============================================================================
+     
+     
+-    void V32Console::CreateMemoryCard( const std::string& FilePath )
++    void V32Console::CreateMemoryCard( Storage& Target )
+     {
+         Callbacks::LogLine( "Creating memory card" );
+-        Callbacks::LogLine( "File path: \"" + FilePath + "\"" );
+         
+-        // open the file
+-        ofstream OutputFile;
+-        OpenOutputFile( OutputFile, FilePath, ios_base::binary | ios::trunc );
++        StorageStream OutputFile( &Target );
++        OutputFile.seekp( 0, V32::beg );
+         
+         if( OutputFile.fail() )
+-          Callbacks::ThrowException( "Cannot create memory card file" );
++          Callbacks::ThrowException( "Cannot write memory card image" );
+         
+         // save the signature
+         WriteSignature( OutputFile, MemoryCardFileFormat::Signature );
+@@ -744,14 +741,15 @@
+         EmptyWords.resize( Constants::MemoryCardSize );
+         OutputFile.write( (char*)(&EmptyWords[ 0 ]), Constants::MemoryCardSize * 4 );
+         
+-        // close the file
+-        OutputFile.close();
++        if( OutputFile.fail() )
++          Callbacks::ThrowException( "Cannot write memory card image" );
++        
+         Callbacks::LogLine( "Finished creating memory card" );
+     }
+     
+     // -----------------------------------------------------------------------------
+     
+-    void V32Console::LoadMemoryCard( const std::string& FilePath )
++    void V32Console::LoadMemoryCard( Storage& Source, const std::string& FilePath )
+     {
+         Callbacks::LogLine( "Loading memory card" );
+         Callbacks::LogLine( "File path: \"" + FilePath + "\"" );
+@@ -759,25 +757,20 @@
+         // unload any previous card
+         UnloadMemoryCard();
+         
+-        // open the file for random access
+-        fstream& InputFile = MemoryCardController.LinkedFile;
+-        OpenInputOutputFile( InputFile, FilePath, ios_base::in | ios_base::out | ios::binary | ios::ate );
++        StorageStream InputFile( &Source );
+         
+         if( InputFile.fail() )
+-          Callbacks::ThrowException( "Cannot open memory card file" );
++          Callbacks::ThrowException( "Cannot read memory card image" );
+         
+-        // check file size coherency
+-        int NumberOfBytes = InputFile.tellg();
+-        int ExpectedBytes = 8 + Constants::MemoryCardSize * 4;
++        // the image starts at byte 0; a raw device may be larger than the image
++        uint64_t NumberOfBytes = InputFile.tellg();
++        uint64_t ExpectedBytes = 8 + Constants::MemoryCardSize * 4;
+         
+-        if( NumberOfBytes != ExpectedBytes )
+-        {
+-            InputFile.close();
+-            Callbacks::ThrowException( "Invalid memory card: File does not match the size of a Vircon memory card" );
+-        }
++        if( NumberOfBytes < ExpectedBytes )
++          Callbacks::ThrowException( "Invalid memory card: Storage is smaller than a Vircon memory card" );
+         
+         // read and check signature
+-        InputFile.seekg( 0, ios_base::beg );
++        InputFile.seekg( 0, V32::beg );
+         char FileSignature[ 8 ];
+         InputFile.read( FileSignature, 8 );
+         
+@@ -790,9 +783,9 @@
+         // now load the whole memory card contents
+         InputFile.read( (char*)(&MemoryCardController.Memory[ 0 ]), Constants::MemoryCardSize * 4 );
+         
+-        // do NOT close the file! leave it open until
+-        // card is unloaded or emulation is stopped,
+-        // so that it can be saved if card is modified
++        // keep the storage linked (it must outlive the card)
++        // so that the card can be saved when it is modified
++        MemoryCardController.LinkedStorage = &Source;
+         
+         // save the file name
+         MemoryCardController.CardFileName = GetPathFileName( FilePath );
+@@ -814,8 +807,7 @@
+         // remove the card memory
+         MemoryCardController.Disconnect();
+         
+-        // close the open file
+-        MemoryCardController.LinkedFile.close();
++        MemoryCardController.LinkedStorage = nullptr;
+         Callbacks::LogLine( "Finished unloading memory card" );
+     }
+     
+@@ -826,18 +818,21 @@
+         // do nothing if a card is not loaded
+         if( !HasMemoryCard() ) return;
+         
+-        // check the file
+-        fstream& OutputFile = MemoryCardController.LinkedFile;
++        StorageStream OutputFile( MemoryCardController.LinkedStorage );
+         
+-        if( !OutputFile.is_open() || OutputFile.fail() )
++        if( OutputFile.fail() )
+           Callbacks::ThrowException( "Cannot save memory card file" );
+         
+         // save the signature
+-        OutputFile.seekp( ios_base::beg );
++        OutputFile.seekp( 0, V32::beg );
+         WriteSignature( OutputFile, MemoryCardFileFormat::Signature );
+         
+         // now save all contents
+         OutputFile.write( (char*)(&MemoryCardController.Memory[ 0 ]), Constants::MemoryCardSize * 4 );
++        
++        if( OutputFile.fail() )
++          Callbacks::ThrowException( "Cannot save memory card file" );
++        
+         MemoryCardController.PendingSave = false;
+     }
+     
+diff -ruN DesktopEmulator/ConsoleLogic/V32Console.hpp DesktopEmulator/ConsoleLogic/V32Console.hpp
+--- DesktopEmulator/ConsoleLogic/V32Console.hpp
++++ DesktopEmulator/ConsoleLogic/V32Console.hpp
+@@ -86,21 +86,21 @@
+             
+             // bios management
+             // (bios cannot be unloaded, but some implementations may need it)
+-            void LoadBios( const std::string& FilePath );
++            void LoadBios( Storage& Source, const std::string& Name );
+             void UnloadBios();
+             bool HasBios();
+             
+             // cartridge management
+             // (only accessible when power is off)
+-            void LoadCartridge( const std::string& FilePath );
++            void LoadCartridge( Storage& Source, const std::string& Name );
+             void UnloadCartridge();
+             bool HasCartridge();
+             std::string GetCartridgeFileName();
+             std::string GetCartridgeTitle();
+             
+             // memory card management
+-            void CreateMemoryCard( const std::string& FilePath );
+-            void LoadMemoryCard( const std::string& FilePath );
++            void CreateMemoryCard( Storage& Target );
++            void LoadMemoryCard( Storage& Card, const std::string& Name );
+             void UnloadMemoryCard();
+             void SaveMemoryCard();
+             bool HasMemoryCard();
+diff -ruN DesktopEmulator/ConsoleLogic/V32MemoryCardController.cpp DesktopEmulator/ConsoleLogic/V32MemoryCardController.cpp
+--- DesktopEmulator/ConsoleLogic/V32MemoryCardController.cpp
++++ DesktopEmulator/ConsoleLogic/V32MemoryCardController.cpp
+@@ -21,8 +21,6 @@
+     V32MemoryCardController::~V32MemoryCardController()
+     {
+         // ensure we always close the file
+-        if( LinkedFile.is_open() )
+-          LinkedFile.close();
+     }
+     
+     // -----------------------------------------------------------------------------
+diff -ruN DesktopEmulator/ConsoleLogic/V32MemoryCardController.hpp DesktopEmulator/ConsoleLogic/V32MemoryCardController.hpp
+--- DesktopEmulator/ConsoleLogic/V32MemoryCardController.hpp
++++ DesktopEmulator/ConsoleLogic/V32MemoryCardController.hpp
+@@ -5,6 +5,7 @@
+     
+     // include console logic headers
+     #include "V32Buses.hpp"
++    #include "Storage.hpp"
+     #include "V32Memory.hpp"
+     
+     // include C/C++ headers
+@@ -41,7 +42,7 @@
+         public:
+             
+             // file save control
+-            std::fstream LinkedFile;
++            Storage* LinkedStorage;   // where the card is saved (not owned)
+             bool PendingSave;
+             
+             // displayed file name for GUI

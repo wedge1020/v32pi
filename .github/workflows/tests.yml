@@ -1,0 +1,40 @@
+name: Tests
+
+# Builds the host side against the current vircon32/ComputerSoftware, so a change upstream that breaks
+# patches/console-storage.patch shows up here.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Linux (${{ matrix.build }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [make, cmake]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: vircon32/ComputerSoftware
+          path: ComputerSoftware
+      - name: make
+        if: matrix.build == 'make'
+        run: |
+          make patch-check CS=ComputerSoftware
+          make test CS=ComputerSoftware
+      - name: cmake
+        if: matrix.build == 'cmake'
+        run: |
+          cmake -S . -B build-cmake -DCOMPUTERSOFTWARE_DIR="$PWD/ComputerSoftware"
+          cmake --build build-cmake
+          ctest --test-dir build-cmake --output-on-failure
