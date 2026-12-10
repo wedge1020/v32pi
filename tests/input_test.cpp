@@ -54,12 +54,12 @@ int main()
     p = Pad(); p.Buttons = 1u << 1; p.NAxes = 2; p.Axis[ 0 ] = 255; p.Axis[ 1 ] = 127;
     CHECK( FromPad( p ) == ( A | Right ), "button and d-pad together" );
 
-    // five-axis report (X, X, Y, Z, Rz): the d-pad is axes 1 and 2
+    // five-axis report (X, X, Y, Z, Rz): the d-pad is axes 3 and 4
     p = Pad(); p.NAxes = 5; for( int i = 0; i < 5; i++ ) p.Axis[ i ] = 127;
     CHECK( FromPad( p ) == 0, "five centred axes: nothing" );
-    p.Axis[ 1 ] = 0;                     CHECK( FromPad( p ) == Left, "five axes: axis 1 low is Left" );
-    p.Axis[ 1 ] = 127; p.Axis[ 2 ] = 255; CHECK( FromPad( p ) == Down, "five axes: axis 2 high is Down" );
-    p.Axis[ 2 ] = 127; p.Axis[ 0 ] = 0; p.Axis[ 3 ] = 0; CHECK( FromPad( p ) == 0, "five axes: other axes ignored" );
+    p.Axis[ 3 ] = 0;                     CHECK( FromPad( p ) == Left, "five axes: axis 3 low is Left" );
+    p.Axis[ 3 ] = 127; p.Axis[ 4 ] = 255; CHECK( FromPad( p ) == Down, "five axes: axis 4 high is Down" );
+    p.Axis[ 4 ] = 127; p.Axis[ 0 ] = 0; p.Axis[ 1 ] = 0; p.Axis[ 2 ] = 0; CHECK( FromPad( p ) == 0, "five axes: other axes ignored" );
 
     // keyboard
     uint8_t k[ 6 ] = { 0, 0, 0, 0, 0, 0 };

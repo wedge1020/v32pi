@@ -80,3 +80,5 @@ The development history of `v32pi`, newest first. The current behaviour is descr
 - D-pad: nothing lit with axes 0/1 assumed. The pad's report describes five axes (X, X, Y, Z, Rz); d-pad now read from axes 1 and 2 when five are present (a guess; overlay shows every axis, low/high, to confirm).
 - Overlay: stays while there is input (hides after 60 s idle), Select or F1 toggles it; new rows show all axes, hats, and the first two keyboard key codes as bits.
 - `rebuild` script added.
+
+- D-pad measured: five axes, d-pad on axes 3 (left/right) and 4 (up/down); axis 0 sits at 0 constantly. Buttons all confirmed.

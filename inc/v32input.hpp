@@ -37,9 +37,9 @@ namespace Input
     const uint16_t RawMap[ 16 ] = { X, A, B, Y, L, R, 0, 0, 0, Start, 0, 0, 0, 0, 0, 0 };
 
     // Which axes carry the d-pad. Ordinary pads report X and Y as the first two axes. The very common 0079:0011 style
-    // SNES pads describe five axes (X, X, Y, Z, Rz) in one report, and the d-pad is the second X and the Y: axes 1, 2.
-    inline int AxisH( const Pad& p ) { return p.NAxes >= 5 ? 1 : 0; }
-    inline int AxisV( const Pad& p ) { return p.NAxes >= 5 ? 2 : 1; }
+    // SNES pads describe five axes in one report; measured on the iNNEXT pad: axes 0-2 are constant, the d-pad is axes 3 (left/right) and 4 (up/down).
+    inline int AxisH( const Pad& p ) { return p.NAxes >= 5 ? 3 : 0; }
+    inline int AxisV( const Pad& p ) { return p.NAxes >= 5 ? 4 : 1; }
 
     inline uint16_t FromPad( const Pad& p )
     {
