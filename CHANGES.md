@@ -2,6 +2,14 @@
 
 The development history of `v32pi`, newest first. The current behaviour is described in `README.md` and `docs/`.
 
+## 20261210-dev: first boot on a Pi 5
+
+- First hardware run (Pi 5, Arm 15.3 build): boots, runs the BIOS and Space Invaders++ to the title menu. Needs
+  `framebuffer_depth=32` and `framebuffer_ignore_alpha=1` in `config.txt` (docs/PI-BUILD.md).
+- The kernel now creates the frame buffer at the display's own size and scales the picture by a whole number,
+  centred with black bars, instead of asking for 640x360 (which showed 480 rows, stretched, with the second page of
+  the double buffer visible at the bottom). Untested on hardware when written.
+
 ## 20261203-dev: Pi 5 measurements, bare-metal milestone 1
 
 - Measured on a Raspberry Pi 5 under Linux at 1.5 GHz (docs/DESIGN.md): Space Invaders++ takes 3.5 ms per frame on

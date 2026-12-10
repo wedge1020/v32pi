@@ -66,11 +66,12 @@ bool CKernel::Initialize( void )
     if( !m_Logger.Initialize( &m_Serial ) ) return false;
     if( !m_Timer.Initialize() ) return false;
 
-    // 640x360, 32 bits, twice as tall for double buffering; the display scales it to its own mode
-    m_pFrameBuffer = new CBcmFrameBuffer( 640, 360, 32, 640, 720 );
+    // The display's own size (the firmware does not give a 640x360 surface: it showed 480 rows and stretched them),
+    // 32 bits, twice as tall for double buffering. The 640x360 picture is scaled by a whole number and centred.
+    m_pFrameBuffer = new CBcmFrameBuffer( 0, 0, 32, 0, 0, 0, true );
     if( !m_pFrameBuffer->Initialize() )
     {
-        m_Logger.Write( FROM, LogError, "cannot create the 640x360 frame buffer" );
+        m_Logger.Write( FROM, LogError, "cannot create the frame buffer" );
         return false;
     }
     return true;
@@ -79,8 +80,14 @@ bool CKernel::Initialize( void )
 CStdlibApp::TShutdownMode CKernel::Run( void )
 {
     Log = &m_Logger;
-    m_Logger.Write( FROM, LogNotice, "v32pi milestone 1, %ux%u pitch %u, " __DATE__ " " __TIME__,
-                    m_pFrameBuffer->GetWidth(), m_pFrameBuffer->GetHeight(), m_pFrameBuffer->GetPitch() );
+    const unsigned FbW = m_pFrameBuffer->GetWidth(), FbH = m_pFrameBuffer->GetHeight();
+    unsigned Scale = FbW / 640 < FbH / 360 ? FbW / 640 : FbH / 360;
+    if( Scale < 1 ) Scale = 1;
+    const unsigned OutW = 640 * Scale, OutH = 360 * Scale;
+    const unsigned OffX = FbW > OutW ? ( FbW - OutW ) / 2 : 0;
+    const unsigned OffY = FbH > OutH ? ( FbH - OutH ) / 2 : 0;
+    m_Logger.Write( FROM, LogNotice, "v32pi milestone 1, frame buffer %ux%u depth %u pitch %u, picture x%u at %u,%u, " __DATE__ " " __TIME__,
+                    FbW, FbH, m_pFrameBuffer->GetDepth(), m_pFrameBuffer->GetPitch(), Scale, OffX, OffY );
 
     R = new SW::Rasterizer();
     Callbacks::ClearScreen = CB_Clear;
@@ -109,6 +116,8 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
 
     const unsigned Pitch = m_pFrameBuffer->GetPitch();
     uint8_t* Base = (uint8_t*)(uintptr_t)m_pFrameBuffer->GetBuffer();
+    memset( Base, 0, (size_t)Pitch * FbH * 2 );          // both pages black, so the bars stay black
+    static uint32_t Line[ 4096 ];                        // one scaled picture row
     unsigned Back = 1;                         // which half of the frame buffer is drawn next
     u64 T0 = CTimer::GetClockTicks64(), Worst = 0, Sum = 0;
     unsigned N = 0;
@@ -120,20 +129,24 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
         SPUOutputBuffer Audio;
         C->GetFrameSoundOutput( Audio );       // discarded for now
 
-        // RGBA bytes -> the frame buffer's B,G,R,A order
+        // RGBA bytes -> the frame buffer's B,G,R,A order, every pixel Scale times wide and tall
         const uint32_t* Src = R->Framebuffer;
-        for( int y = 0; y < 360; y++ )
+        for( unsigned y = 0; y < 360; y++ )
         {
-            uint32_t* Dst = (uint32_t*)( Base + ( Back * 360 + y ) * Pitch );
+            uint32_t* Out = Line;
             for( int x = 0; x < 640; x++ )
             {
                 uint32_t p = *Src++;
-                Dst[ x ] = ( p & 0xFF00FF00u ) | ( ( p & 0xFF ) << 16 ) | ( ( p >> 16 ) & 0xFF );
+                p = ( p & 0xFF00FF00u ) | ( ( p & 0xFF ) << 16 ) | ( ( p >> 16 ) & 0xFF );
+                for( unsigned k = 0; k < Scale; k++ ) *Out++ = p;
             }
+            uint8_t* Row = Base + ( (size_t)Back * FbH + OffY + y * Scale ) * Pitch + OffX * 4;
+            for( unsigned k = 0; k < Scale; k++ )
+                memcpy( Row + (size_t)k * Pitch, Line, OutW * 4 );
         }
         u64 B = CTimer::GetClockTicks64();
 
-        m_pFrameBuffer->SetVirtualOffset( 0, Back * 360 );
+        m_pFrameBuffer->SetVirtualOffset( 0, Back * FbH );
         m_pFrameBuffer->WaitForVerticalSync();
         Back ^= 1;
 

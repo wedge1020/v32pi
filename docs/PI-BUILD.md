@@ -70,6 +70,17 @@ Circle program (`libs/circle/boot/Makefile` downloads the firmware; `libs/circle
 `config.txt`; a Pi 5 also needs the overlay file named in Circle's changelog for its chip stepping). Add
 `kernel=` to `config.txt` if the image name is not the default for your model.
 
+**Pi 5 `config.txt`: remove the `#` from `framebuffer_depth=32` and `framebuffer_ignore_alpha=1`** (they are
+commented out in Circle's `config64.txt`, under `[pi5]`). Without them the Pi 5 firmware gave a 16-bit frame
+buffer on the first hardware test (2026-12-10): colours yellowish, picture twice as wide as the screen, dark
+stripes. With them the colours and width are right.
+
+The kernel uses the display's own size for the frame buffer (a 640x360 surface is not honoured: the firmware
+showed about 480 rows, stretched, with the other half of the double buffer visible below the picture). It scales
+the 640x360 picture by the largest whole number that fits and centres it with black bars: 3x on a 1920x1080 or
+1920x1200 display, 2x on 1280x720. The serial log line at startup gives the frame buffer size, depth, pitch and the
+scale chosen.
+
 ## What to expect, and what to report back
 
 - The green ACT LED blinks 3 times when the kernel starts.
