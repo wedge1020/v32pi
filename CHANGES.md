@@ -4,11 +4,19 @@ The development history of `v32pi`, newest first. The current behaviour is descr
 
 ## 20261210-dev: first boot on a Pi 5
 
+- **Works on hardware** (Pi 5, DVI monitor reporting 640x480 at 60 Hz): BIOS logo and the Space Invaders++ title
+  screen, correct colours and aspect (picture at x1 with 60 black rows above and below). No input, sound or
+  storage yet.
+
 - First hardware run (Pi 5, Arm 15.3 build): boots, runs the BIOS and Space Invaders++ to the title menu. Needs
   `framebuffer_depth=32` and `framebuffer_ignore_alpha=1` in `config.txt` (docs/PI-BUILD.md).
 - The kernel now creates the frame buffer at the display's own size and scales the picture by a whole number,
   centred with black bars, instead of asking for 640x360 (which showed 480 rows, stretched, with the second page of
-  the double buffer visible at the bottom). Untested on hardware when written.
+  the double buffer visible at the bottom).
+- First version of that crashed at start (purple/black stripes, ACT LED dark): a `memset` over the frame buffer.
+  Everything written to the frame buffer is now plain aligned 64-bit stores (`FbStore`, `FbClear`); no `memset` or
+  `memcpy` on that memory (the AArch64 versions use DC ZVA and wide accesses, which fault on non-cacheable memory;
+  suspected cause, not yet confirmed). The buffer size is checked and the kernel logs it.
 
 ## 20261203-dev: Pi 5 measurements, bare-metal milestone 1
 

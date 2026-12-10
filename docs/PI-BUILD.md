@@ -80,6 +80,9 @@ showed about 480 rows, stretched, with the other half of the double buffer visib
 the 640x360 picture by the largest whole number that fits and centres it with black bars: 3x on a 1920x1080 or
 1920x1200 display, 2x on 1280x720. The serial log line at startup gives the frame buffer size, depth, pitch and the
 scale chosen.
+On the first working run the display reported 640x480 (an older DVI monitor), so the picture is 640x360 at x1 with
+60 black rows above and below. A larger native mode can be forced in `config.txt` with `hdmi_group` and `hdmi_mode`
+if wanted (untested here).
 
 ## What to expect, and what to report back
 

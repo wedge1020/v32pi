@@ -1,0 +1,3 @@
+rm -rf ~/src/projects/circle-stdlib.git/samples/v32pi/*.o ~/src/projects/circle-stdlib.git/samples/v32pi/stage
+cd ~/src/projects/v32pi.git
+make pi CIRCLE_STDLIB=~/src/projects/circle-stdlib.git CS=~/src/projects/ComputerSoftware.git CART=~/src/projects/v32roms.git/SpaceInvaders/SpaceInvaders.v32

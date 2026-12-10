@@ -50,6 +50,30 @@ static void CB_Throw( const std::string& s )
     Log->Write( FROM, LogPanic, "console error: %s", s.c_str() );   // LogPanic halts
 }
 
+// Plain aligned stores into the frame buffer. memset/memcpy are avoided on purpose: the AArch64 library versions use
+// DC ZVA and wide unaligned accesses, which fault on the non-cacheable frame buffer memory (the first display-size
+// kernel crashed in a memset).
+static inline void FbStore( uint8_t* Dst, const uint32_t* Src, unsigned Pixels )
+{
+    if( ( (uintptr_t)Dst & 7 ) == 0 && ( Pixels & 1 ) == 0 )
+    {
+        volatile uint64_t* D = (volatile uint64_t*)Dst;
+        const uint64_t* S = (const uint64_t*)Src;
+        for( unsigned i = 0; i < Pixels / 2; i++ ) D[ i ] = S[ i ];
+    }
+    else
+    {
+        volatile uint32_t* D = (volatile uint32_t*)Dst;
+        for( unsigned i = 0; i < Pixels; i++ ) D[ i ] = Src[ i ];
+    }
+}
+
+static void FbClear( uint8_t* Base, size_t Bytes )
+{
+    volatile uint32_t* D = (volatile uint32_t*)Base;
+    for( size_t i = 0; i < Bytes / 4; i++ ) D[ i ] = 0;
+}
+
 CKernel::CKernel( void )
 :   CStdlibApp( FROM ),
     m_Timer( &mInterrupt ),
@@ -84,7 +108,7 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
     unsigned Scale = FbW / 640 < FbH / 360 ? FbW / 640 : FbH / 360;
     if( Scale < 1 ) Scale = 1;
     const unsigned OutW = 640 * Scale, OutH = 360 * Scale;
-    const unsigned OffX = FbW > OutW ? ( FbW - OutW ) / 2 : 0;
+    const unsigned OffX = FbW > OutW ? ( ( FbW - OutW ) / 2 ) & ~1u : 0;      // even: 8-byte aligned stores
     const unsigned OffY = FbH > OutH ? ( FbH - OutH ) / 2 : 0;
     m_Logger.Write( FROM, LogNotice, "v32pi milestone 1, frame buffer %ux%u depth %u pitch %u, picture x%u at %u,%u, " __DATE__ " " __TIME__,
                     FbW, FbH, m_pFrameBuffer->GetDepth(), m_pFrameBuffer->GetPitch(), Scale, OffX, OffY );
@@ -116,9 +140,13 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
 
     const unsigned Pitch = m_pFrameBuffer->GetPitch();
     uint8_t* Base = (uint8_t*)(uintptr_t)m_pFrameBuffer->GetBuffer();
-    memset( Base, 0, (size_t)Pitch * FbH * 2 );          // both pages black, so the bars stay black
-    static uint32_t Line[ 4096 ];                        // one scaled picture row
-    unsigned Back = 1;                         // which half of the frame buffer is drawn next
+    // two pages if the firmware gave a buffer that big, otherwise draw into the single page we have
+    const unsigned Pages = m_pFrameBuffer->GetSize() >= (u32)( (size_t)Pitch * FbH * 2 ) ? 2 : 1;
+    m_Logger.Write( FROM, LogNotice, "buffer %u bytes at %p, %u page(s)", m_pFrameBuffer->GetSize(), Base, Pages );
+    FbClear( Base, (size_t)Pitch * FbH * Pages );        // black, so the bars stay black
+    m_Logger.Write( FROM, LogNotice, "frame buffer cleared" );
+    alignas( 8 ) static uint32_t Line[ 4096 ];                        // one scaled picture row
+    unsigned Back = Pages - 1;                 // which half of the frame buffer is drawn next
     u64 T0 = CTimer::GetClockTicks64(), Worst = 0, Sum = 0;
     unsigned N = 0;
 
@@ -142,13 +170,13 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
             }
             uint8_t* Row = Base + ( (size_t)Back * FbH + OffY + y * Scale ) * Pitch + OffX * 4;
             for( unsigned k = 0; k < Scale; k++ )
-                memcpy( Row + (size_t)k * Pitch, Line, OutW * 4 );
+                FbStore( Row + (size_t)k * Pitch, Line, OutW );
         }
         u64 B = CTimer::GetClockTicks64();
 
         m_pFrameBuffer->SetVirtualOffset( 0, Back * FbH );
         m_pFrameBuffer->WaitForVerticalSync();
-        Back ^= 1;
+        if( Pages == 2 ) Back ^= 1;
 
         u64 Used = B - A;
         Sum += Used; N++;
