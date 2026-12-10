@@ -20,7 +20,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
                         "the base Makefile owns ./build.")
 endif()
 
-set(V32PI_VERSION "20261203-dev")
+set(V32PI_VERSION "20261210-dev")
 project(v32pi VERSION 0.0.0 LANGUAGES CXX)
 
 set(COMPUTERSOFTWARE_DIR "" CACHE PATH "a checkout of vircon32/ComputerSoftware")
@@ -80,6 +80,7 @@ v32pi_exe(raster_diff_test tests/raster_diff_test.cpp)
 target_include_directories(raster_diff_test PRIVATE tests)
 v32pi_exe(band_test tests/band_test.cpp)
 target_link_libraries(band_test PRIVATE Threads::Threads)
+v32pi_exe(input_test tests/input_test.cpp)
 v32pi_exe(bench tests/bench.cpp)
 target_include_directories(bench PRIVATE tests)
 

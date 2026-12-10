@@ -68,3 +68,15 @@ The development history of `v32pi`, newest first. The current behaviour is descr
   and cartridge on oversize devices, truncated and blank media refused), BIOS boot golden hashes, determinism,
   card image creation/reload/damage. `V32_CART=file make test` plays a cartridge.
 - **Build**: Makefile and CMake (the same results). Checked with the BIOS and Space Invaders++.
+
+## USB input (unverified on hardware)
+- `inc/v32input.hpp` + `tests/input_test.cpp`: pad/keyboard -> console control mapping, host-tested.
+- `pi/kernel.*`: USB host started at boot (non-fatal if it fails), plug-and-play polled every 16 frames; first "upad" gamepad and "ukbd" keyboard are picked up, state copied under a sequence counter, console controls changed only on edges.
+- Diagnostic overlay (top-left, ~3 minutes, F1 toggles): row 1 raw button bits 0-15, row 2 four axis directions + 8 hat cells, row 3 the 11 console controls (Left Right Up Down Start A B X Y L R).
+- Keyboard: arrows, Enter/Space = Start, Z=A, X=B, A=X, S=Y, Q=L, W=R.
+
+## 20261210-dev: input mapping from measurements
+- iNNEXT SNES pad raw buttons measured: bit0 X, 1 A, 2 B, 3 Y, 4 L, 5 R, 8 Select, 9 Start (matches the SDL controls.xml). `RawMap` corrected.
+- D-pad: nothing lit with axes 0/1 assumed. The pad's report describes five axes (X, X, Y, Z, Rz); d-pad now read from axes 1 and 2 when five are present (a guess; overlay shows every axis, low/high, to confirm).
+- Overlay: stays while there is input (hides after 60 s idle), Select or F1 toggles it; new rows show all axes, hats, and the first two keyboard key codes as bits.
+- `rebuild` script added.

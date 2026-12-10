@@ -85,6 +85,10 @@ bin/band_test: tests/band_test.cpp inc/v32raster.hpp inc/v32frame.hpp $(COREOBJ)
 	@mkdir -p bin
 	$(CXX) $(STD_HOST) $(CXXFLAGS) -pthread -o $@ $< $(COREOBJ)
 
+bin/input_test: tests/input_test.cpp inc/v32input.hpp
+	@mkdir -p bin
+	$(CXX) $(STD_HOST) $(CXXFLAGS) -o $@ $<
+
 bin/bench: tests/bench.cpp inc/v32raster.hpp inc/v32frame.hpp tests/ref_raster.hpp $(COREOBJ)
 	@mkdir -p bin
 	$(CXX) $(STD_HOST) $(CXXFLAGS) -I tests -o $@ $< $(COREOBJ)
@@ -92,7 +96,7 @@ bin/bench: tests/bench.cpp inc/v32raster.hpp inc/v32frame.hpp tests/ref_raster.h
 bench: bin/bench
 	@bin/bench
 
-test: all bin/raster_test bin/raster_diff_test bin/storage_test bin/band_test
+test: all bin/raster_test bin/raster_diff_test bin/storage_test bin/band_test bin/input_test
 	@sh tests/run_tests.sh bin
 
 run: all

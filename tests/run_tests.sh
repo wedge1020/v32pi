@@ -1,6 +1,6 @@
 #!/bin/sh
 # usage: run_tests.sh [bindir]     (POSIX sh, cmp, od, tr; builds nothing)
-#   bindir holds v32pi, raster_test, raster_diff_test, storage_test and band_test (default ../bin)
+#   bindir holds v32pi, raster_test, raster_diff_test, storage_test, band_test and input_test (default ../bin)
 #   V32_CART=file.v32  also runs the cartridge smoke test with that game
 cd "$(dirname "$0")" || exit 1
 B=${1:-../bin}
@@ -11,7 +11,7 @@ ok()  { pass=$((pass+1)); }
 bad() { fail=$((fail+1)); echo "FAIL: $1"; }
 
 # unit tests (no BIOS, no cartridge)
-for t in raster_test raster_diff_test storage_test band_test; do
+for t in raster_test raster_diff_test storage_test band_test input_test; do
   if "$B/$t" > "$T/$t.out" 2>&1; then ok; tail -1 "$T/$t.out"; else bad "$t"; cat "$T/$t.out"; fi
 done
 

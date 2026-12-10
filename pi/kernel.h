@@ -4,6 +4,7 @@
 
 #include <circle_stdlib_app.h>
 #include <circle/bcmframebuffer.h>
+#include <circle/usb/usbhcidevice.h>
 
 class CKernel : public CStdlibApp
 {
@@ -17,6 +18,10 @@ private:
     CTimer m_Timer;
     CLogger m_Logger;
     CBcmFrameBuffer* m_pFrameBuffer;
+    CUSBHCIDevice m_USBHCI;
+    bool m_bUSB;
+
+    void PollUSB( void );
 };
 
 #endif

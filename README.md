@@ -1,6 +1,6 @@
 # v32pi — a bare-metal Vircon32 emulator
 
-**Version:** 20261203-dev
+**Version:** 20261210-dev
 
 `v32pi` is an emulator of the Vircon32 console meant to run with **no operating system**, on a Raspberry Pi
 (a Pi 4 first), built on the [Circle](https://github.com/rsta2/circle) bare-metal framework. Apply power and

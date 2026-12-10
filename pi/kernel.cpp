@@ -4,6 +4,9 @@
 #include "kernel.h"
 #include "ConsoleLogic/V32Console.hpp"
 #include "v32frame.hpp"
+#include "v32input.hpp"
+#include <circle/usb/usbgamepad.h>
+#include <circle/usb/usbkeyboard.h>
 #include <circle/timer.h>
 #include <string.h>
 #include <string>
@@ -11,6 +14,13 @@
 using namespace V32;
 
 #define FROM "v32pi"
+
+// Input::FromPad assumes Circle's standard button bits; fail the build if Circle ever changes them
+static_assert( Input::K_A == GamePadButtonA && Input::K_B == GamePadButtonB && Input::K_X == GamePadButtonX &&
+               Input::K_Y == GamePadButtonY && Input::K_LB == GamePadButtonLB && Input::K_RB == GamePadButtonRB &&
+               Input::K_Start == GamePadButtonStart && Input::K_Up == GamePadButtonUp &&
+               Input::K_Down == GamePadButtonDown && Input::K_Left == GamePadButtonLeft &&
+               Input::K_Right == GamePadButtonRight, "Circle's gamepad button bits changed" );
 
 // ---- media baked into the image
 __asm__( ".section .rodata\n.balign 16\n.global bios_start\nbios_start:\n"
@@ -50,6 +60,71 @@ static void CB_Throw( const std::string& s )
     Log->Write( FROM, LogPanic, "console error: %s", s.c_str() );   // LogPanic halts
 }
 
+// ---- USB input. The handlers run when a report arrives (interrupt or task level); they only copy the state, under a
+// sequence counter so the frame loop never reads a half-written copy.
+static CLogger* PadLog;
+static Input::Pad PadCopy;
+static uint8_t KeyCopy[ 6 ];
+static volatile unsigned PadSeq, KeySeq;
+static CUSBGamePadDevice* GamePad;
+static CUSBKeyboardDevice* Keyboard;
+static bool PadKnown;
+
+static void PadStatus( unsigned, const TGamePadState* S )
+{
+    Input::Pad P;
+    P.Known = PadKnown;
+    P.Buttons = S->buttons;
+    P.NAxes = S->naxes < Input::Pad::MaxAxes ? S->naxes : Input::Pad::MaxAxes;
+    for( int i = 0; i < P.NAxes; i++ )
+    {
+        P.Axis[ i ] = S->axes[ i ].value;
+        P.AxisMin[ i ] = S->axes[ i ].minimum;
+        P.AxisMax[ i ] = S->axes[ i ].maximum;
+    }
+    P.NHats = S->nhats;
+    P.Hat = S->nhats > 0 ? S->hats[ 0 ] : 15;
+    PadSeq++;  __sync_synchronize();
+    PadCopy = P;
+    __sync_synchronize();  PadSeq++;
+}
+
+static void KeyStatus( unsigned char, const unsigned char Raw[ 6 ] )
+{
+    KeySeq++;  __sync_synchronize();
+    for( int i = 0; i < 6; i++ ) KeyCopy[ i ] = Raw[ i ];
+    __sync_synchronize();  KeySeq++;
+}
+
+static void PadRemoved( CDevice*, void* )
+{
+    GamePad = nullptr;
+    PadSeq++;  __sync_synchronize();
+    PadCopy = Input::Pad();                  // nothing pressed
+    __sync_synchronize();  PadSeq++;
+}
+
+static void KeyboardRemoved( CDevice*, void* )
+{
+    Keyboard = nullptr;
+    KeySeq++;  __sync_synchronize();
+    for( int i = 0; i < 6; i++ ) KeyCopy[ i ] = 0;
+    __sync_synchronize();  KeySeq++;
+}
+
+static void ReadPad( Input::Pad& P )
+{
+    unsigned a, b;
+    do { a = PadSeq; __sync_synchronize(); P = PadCopy; __sync_synchronize(); b = PadSeq; } while( a != b || ( a & 1 ) );
+}
+
+static void ReadKeys( uint8_t K[ 6 ] )
+{
+    unsigned a, b;
+    do { a = KeySeq; __sync_synchronize(); for( int i = 0; i < 6; i++ ) K[ i ] = KeyCopy[ i ]; __sync_synchronize(); b = KeySeq; }
+    while( a != b || ( a & 1 ) );
+}
+
 // Plain aligned stores into the frame buffer. memset/memcpy are avoided on purpose: the AArch64 library versions use
 // DC ZVA and wide unaligned accesses, which fault on the non-cacheable frame buffer memory (the first display-size
 // kernel crashed in a memset).
@@ -78,7 +153,9 @@ CKernel::CKernel( void )
 :   CStdlibApp( FROM ),
     m_Timer( &mInterrupt ),
     m_Logger( mOptions.GetLogLevel(), &m_Timer ),
-    m_pFrameBuffer( nullptr )
+    m_pFrameBuffer( nullptr ),
+    m_USBHCI( &mInterrupt, &m_Timer, TRUE ),     // TRUE: plug and play
+    m_bUSB( false )
 {
 }
 
@@ -98,7 +175,82 @@ bool CKernel::Initialize( void )
         m_Logger.Write( FROM, LogError, "cannot create the frame buffer" );
         return false;
     }
+
+    // USB (gamepad, keyboard). Not fatal: without it the console still runs, just without input.
+    m_bUSB = m_USBHCI.Initialize();
+    if( !m_bUSB ) m_Logger.Write( FROM, LogError, "USB host controller did not start; no input" );
     return true;
+}
+
+// Called every few frames, from the main (task level) loop: update the USB device tree, then pick up a gamepad and a
+// keyboard that were plugged in, and let go of ones that were unplugged.
+void CKernel::PollUSB( void )
+{
+    if( !m_bUSB ) return;
+    bool Changed = m_USBHCI.UpdatePlugAndPlay();
+    if( !Changed ) return;
+
+    if( !GamePad )
+    {
+        GamePad = (CUSBGamePadDevice*)mDeviceNameService.GetDevice( "upad", 1, FALSE );
+        if( GamePad )
+        {
+            const TGamePadState* S = GamePad->GetInitialState();
+            PadKnown = ( GamePad->GetProperties() & GamePadPropertyIsKnown ) != 0;
+            m_Logger.Write( FROM, LogNotice, "gamepad: %d buttons, %d axes, %d hats, %s layout",
+                            S ? S->nbuttons : -1, S ? S->naxes : -1, S ? S->nhats : -1, PadKnown ? "standard" : "raw" );
+            for( int i = 0; S && i < S->naxes && i < Input::Pad::MaxAxes; i++ )
+                m_Logger.Write( FROM, LogNotice, "gamepad: axis %d range %d..%d", i, S->axes[ i ].minimum, S->axes[ i ].maximum );
+            GamePad->RegisterRemovedHandler( PadRemoved, this );
+            GamePad->RegisterStatusHandler( PadStatus );
+        }
+    }
+    if( !Keyboard )
+    {
+        Keyboard = (CUSBKeyboardDevice*)mDeviceNameService.GetDevice( "ukbd", 1, FALSE );
+        if( Keyboard )
+        {
+            m_Logger.Write( FROM, LogNotice, "keyboard found" );
+            Keyboard->RegisterRemovedHandler( KeyboardRemoved, this );
+            Keyboard->RegisterKeyStatusHandlerRaw( KeyStatus );
+        }
+    }
+}
+
+// ---- Input -> console, and the diagnostic overlay
+static const V32::GamepadControls ControlMap[ Input::NumControls ] = {
+    V32::GamepadControls::Left, V32::GamepadControls::Right, V32::GamepadControls::Up, V32::GamepadControls::Down,
+    V32::GamepadControls::ButtonStart, V32::GamepadControls::ButtonA, V32::GamepadControls::ButtonB,
+    V32::GamepadControls::ButtonX, V32::GamepadControls::ButtonY, V32::GamepadControls::ButtonL,
+    V32::GamepadControls::ButtonR };
+
+// A little grid of squares in the top-left corner of the display (the black bar above the picture on a 640x480 screen,
+// otherwise over the picture): which raw button bits, axis directions and hat directions the pad reports, and which
+// console controls they became. Plain 32-bit stores, like everything else that touches the frame buffer.
+static void FbRect( uint8_t* Base, unsigned Pitch, unsigned X, unsigned Y, unsigned Size, uint32_t Colour )
+{
+    for( unsigned y = 0; y < Size; y++ )
+    {
+        volatile uint32_t* P = (volatile uint32_t*)( Base + (size_t)( Y + y ) * Pitch ) + X;
+        for( unsigned x = 0; x < Size; x++ ) P[ x ] = Colour;
+    }
+}
+
+static void DrawOverlay( uint8_t* PageBase, unsigned Pitch, const Input::Overlay& O, const uint8_t K[ 6 ] )
+{
+    const unsigned Cell = 10, Step = 14, X0 = 4, Y0 = 4;
+    auto Row = [&]( unsigned R, const uint8_t* V, unsigned N ) {
+        for( unsigned i = 0; i < N; i++ )
+            FbRect( PageBase, Pitch, X0 + i * Step, Y0 + R * Step, Cell, V[ i ] ? 0x0000FF00u : 0x00404040u );
+    };
+    Row( 0, O.Raw, 16 );                              // raw button bits 0..15
+    Row( 1, O.Axis, 2 * Input::Pad::MaxAxes );        // per axis: low, high
+    Row( 2, O.Hat, 8 );                               // hat directions
+    Row( 3, O.Out, Input::NumControls );              // what the console sees
+    uint8_t Bits[ 16 ];                               // the first two keys held on a keyboard, as bits (high bit first)
+    for( int j = 0; j < 2; j++ )
+        for( int i = 0; i < 8; i++ ) Bits[ j * 8 + i ] = K[ j ] >> ( 7 - i ) & 1;
+    Row( 4, Bits, 16 );
 }
 
 CStdlibApp::TShutdownMode CKernel::Run( void )
@@ -150,8 +302,41 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
     u64 T0 = CTimer::GetClockTicks64(), Worst = 0, Sum = 0;
     unsigned N = 0;
 
+    uint16_t Held = 0;                         // controls currently pressed on the console
+    bool ShowOverlay = true;
+    bool F1Was = false, WasShown = true;
+    u64 LastActive = CTimer::GetClockTicks64();     // the overlay hides itself after a minute with no input
+    unsigned LastRaw = 0;
+    bool SelWas = false;
+
     for( unsigned Frame = 0;; Frame++ )
     {
+        if( ( Frame & 15 ) == 0 ) PollUSB();
+
+        Input::Pad P;
+        uint8_t K[ 6 ];
+        ReadPad( P );
+        ReadKeys( K );
+        const uint16_t Now = Input::FromPad( P ) | Input::FromKeys( K );
+        for( int i = 0; i < Input::NumControls; i++ )
+        {
+            const uint16_t Bit = 1u << i;
+            if( ( Now ^ Held ) & Bit ) C->SetGamepadControl( 0, ControlMap[ i ], ( Now & Bit ) != 0 );
+        }
+        const bool Moved = Now != Held;
+        Held = Now;
+        const bool F1 = Input::HasKey( K, 0x3A );          // F1, or the pad's Select button, toggles the overlay
+        const bool Sel = ( P.Buttons >> 8 & 1 ) != 0;
+        if( ( F1 && !F1Was ) || ( Sel && !SelWas ) ) { ShowOverlay = !ShowOverlay; LastActive = CTimer::GetClockTicks64(); }
+        F1Was = F1;  SelWas = Sel;
+        if( Moved || P.Buttons != LastRaw ) LastActive = CTimer::GetClockTicks64();
+        LastRaw = P.Buttons;
+        if( ShowOverlay && CTimer::GetClockTicks64() - LastActive > 60ull * 1000000 ) ShowOverlay = false;
+        if( WasShown && !ShowOverlay )         // wipe what the overlay left in the bars above the picture
+            for( unsigned Pg = 0; Pg < Pages; Pg++ )
+                FbClear( Base + (size_t)Pg * FbH * Pitch, (size_t)Pitch * ( OffY < 64 ? OffY : 64 ) );
+        WasShown = ShowOverlay;
+
         u64 A = CTimer::GetClockTicks64();
         C->RunNextFrame();
         SPUOutputBuffer Audio;
@@ -172,6 +357,7 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
             for( unsigned k = 0; k < Scale; k++ )
                 FbStore( Row + (size_t)k * Pitch, Line, OutW );
         }
+        if( ShowOverlay ) DrawOverlay( Base + (size_t)Back * FbH * Pitch, Pitch, Input::MakeOverlay( P, Now ), K );
         u64 B = CTimer::GetClockTicks64();
 
         m_pFrameBuffer->SetVirtualOffset( 0, Back * FbH );

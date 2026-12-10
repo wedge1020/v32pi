@@ -3,5 +3,5 @@
  * ones that mirror it (CMakeLists.txt, README.md). */
 #ifndef V32PI_H
 #define V32PI_H
-#define V32PI_VERSION "20261203-dev"
+#define V32PI_VERSION "20261210-dev"
 #endif
