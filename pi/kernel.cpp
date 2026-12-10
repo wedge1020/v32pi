@@ -62,6 +62,7 @@ static void CB_Throw( const std::string& s )
 
 // ---- USB input. The handlers run when a report arrives (interrupt or task level); they only copy the state, under a
 // sequence counter so the frame loop never reads a half-written copy.
+static const unsigned SoundRate = 44100, SoundQueueMs = 200;     // the console's audio format
 static CLogger* PadLog;
 static Input::Pad PadCopy;
 static uint8_t KeyCopy[ 6 ];
@@ -155,7 +156,8 @@ CKernel::CKernel( void )
     m_Logger( mOptions.GetLogLevel(), &m_Timer ),
     m_pFrameBuffer( nullptr ),
     m_USBHCI( &mInterrupt, &m_Timer, TRUE ),     // TRUE: plug and play
-    m_bUSB( false )
+    m_bUSB( false ),
+    m_pSound( nullptr )
 {
 }
 
@@ -179,6 +181,16 @@ bool CKernel::Initialize( void )
     // USB (gamepad, keyboard). Not fatal: without it the console still runs, just without input.
     m_bUSB = m_USBHCI.Initialize();
     if( !m_bUSB ) m_Logger.Write( FROM, LogError, "USB host controller did not start; no input" );
+
+    // HDMI audio: 44.1 kHz stereo, 16 bit, exactly the console's output. Fed from a queue the DMA drains by itself.
+    // (Needs a monitor that accepts HDMI audio; a DVI monitor or HDMI-DVI adapter has nothing to play it on.)
+    m_pSound = new CHDMISoundBaseDevice( &mInterrupt, SoundRate, 384 * 4 );
+    if( !m_pSound->AllocateQueue( SoundQueueMs ) )
+    {
+        m_Logger.Write( FROM, LogError, "cannot allocate the sound queue; no sound" );
+        delete m_pSound;  m_pSound = nullptr;
+    }
+    else m_pSound->SetWriteFormat( SoundFormatSigned16, 2 );
     return true;
 }
 
@@ -302,6 +314,20 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
     u64 T0 = CTimer::GetClockTicks64(), Worst = 0, Sum = 0;
     unsigned N = 0;
 
+    // sound: a little silence in the queue first, so the first frames do not run it dry, then start the DMA
+    unsigned SoundDropped = 0, SoundFrames = 0, SoundLow = ~0u;
+    if( m_pSound )
+    {
+        static int16_t Silence[ 2 * V32::Constants::SPUSamplesPerFrame ];      // zero
+        for( int i = 0; i < 3; i++ ) m_pSound->Write( Silence, sizeof Silence );
+        if( !m_pSound->Start() )
+        {
+            m_Logger.Write( FROM, LogError, "cannot start the sound device; no sound" );
+            delete m_pSound;  m_pSound = nullptr;
+        }
+        else m_Logger.Write( FROM, LogNotice, "sound running: %u Hz stereo, %u frame queue", SoundRate, m_pSound->GetQueueSizeFrames() );
+    }
+
     uint16_t Held = 0;                         // controls currently pressed on the console
     bool ShowOverlay = true;
     bool F1Was = false, WasShown = true;
@@ -340,7 +366,16 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
         u64 A = CTimer::GetClockTicks64();
         C->RunNextFrame();
         SPUOutputBuffer Audio;
-        C->GetFrameSoundOutput( Audio );       // discarded for now
+        C->GetFrameSoundOutput( Audio );
+        if( m_pSound )
+        {
+            // a full queue means the picture is running faster than the sound: drop the frame's samples
+            const size_t Bytes = sizeof Audio.Samples;
+            if( m_pSound->Write( Audio.Samples, Bytes ) != (int)Bytes ) SoundDropped++;
+            unsigned Fill = m_pSound->GetQueueSizeFrames() - m_pSound->GetQueueFramesAvail();
+            if( Fill < SoundLow ) SoundLow = Fill;
+            SoundFrames++;
+        }
 
         // RGBA bytes -> the frame buffer's B,G,R,A order, every pixel Scale times wide and tall
         const uint32_t* Src = R->Framebuffer;
@@ -372,6 +407,10 @@ CStdlibApp::TShutdownMode CKernel::Run( void )
             u64 T1 = CTimer::GetClockTicks64();
             m_Logger.Write( FROM, LogNotice, "frame %u: %u us avg, %u us worst per frame (emulation + drawing + copy); %u fps",
                             Frame + 1, (unsigned)( Sum / N ), (unsigned)Worst, (unsigned)( 300ull * 1000000 / ( T1 - T0 ) ) );
+            if( m_pSound )
+                m_Logger.Write( FROM, LogNotice, "sound: queue %u frames now, lowest %u, %u frames dropped (queue full)",
+                                m_pSound->GetQueueSizeFrames() - m_pSound->GetQueueFramesAvail(), SoundLow, SoundDropped );
+            SoundLow = ~0u;
             T0 = T1; Sum = 0; Worst = 0; N = 0;
         }
     }

@@ -82,3 +82,7 @@ The development history of `v32pi`, newest first. The current behaviour is descr
 - `rebuild` script added.
 
 - D-pad measured: five axes, d-pad on axes 3 (left/right) and 4 (up/down); axis 0 sits at 0 constantly. Buttons all confirmed.
+
+## HDMI sound (unverified on hardware)
+- `pi/kernel.*`: `CHDMISoundBaseDevice` at 44.1 kHz stereo 16-bit, 200 ms queue, drained by DMA. Each frame's 735 samples go into the queue; a full queue drops that frame's samples. Three frames of silence prime it before Start. Serial log every 300 frames: queue fill, lowest fill, dropped frames.
+- Needs a monitor/TV that accepts HDMI audio; DVI input (or an HDMI-DVI adapter) has no audio path.

@@ -5,6 +5,7 @@
 #include <circle_stdlib_app.h>
 #include <circle/bcmframebuffer.h>
 #include <circle/usb/usbhcidevice.h>
+#include <circle/sound/hdmisoundbasedevice.h>
 
 class CKernel : public CStdlibApp
 {
@@ -20,6 +21,7 @@ private:
     CBcmFrameBuffer* m_pFrameBuffer;
     CUSBHCIDevice m_USBHCI;
     bool m_bUSB;
+    CHDMISoundBaseDevice* m_pSound;
 
     void PollUSB( void );
 };

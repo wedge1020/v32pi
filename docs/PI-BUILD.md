@@ -98,3 +98,6 @@ Circle is GPLv3, so an image that contains it is distributed under the GPL.
 
 ## 4. Input
 Plug a USB gamepad or keyboard into the Pi before or after boot. For the first three minutes a grid of squares shows in the top-left corner (F1 on a keyboard toggles it): row 1 = raw button bits 0-15, row 2 = axis left/right/up/down then hat cells, row 3 = the 11 console controls. Unknown pads use a guessed SNES-style table in `inc/v32input.hpp` (`RawMap`); correct it from what the grid shows.
+
+## 5. Sound
+Sound goes out over HDMI (44.1 kHz stereo). The monitor must accept HDMI audio and have speakers or a headphone jack; a DVI port cannot carry sound. Alternatives (USB audio adapter, I2S DAC) are planned.
