@@ -101,3 +101,22 @@ Plug a USB gamepad or keyboard into the Pi before or after boot. For the first t
 
 ## 5. Sound
 Sound goes out over HDMI (44.1 kHz stereo). The monitor must accept HDMI audio and have speakers or a headphone jack; a DVI port cannot carry sound. Alternatives (USB audio adapter, I2S DAC) are planned.
+
+## 6. Multicore rendering (needs a circle-stdlib rebuild)
+The picture is drawn by cores 1-3 (one band of rows each) while core 0 runs the console. Circle only includes its
+multicore support when it is built with `ARM_ALLOW_MULTI_CORE`, so configure circle-stdlib once more, with the extra
+option, and rebuild everything (the option changes every Circle library):
+
+    cd ~/src/projects/circle-stdlib.git
+    make mrproper
+    mkdir -p build/circle-newlib
+    export PATH=/opt/homebrew/opt/gnu-getopt/bin:$PATH      # macOS: GNU getopt, see section 1
+    ./configure -r 5 -p aarch64-none-elf- --aarch64 --kernel-max-size 8 -o ARM_ALLOW_MULTI_CORE
+    make -j4
+    make -C libs/circle/lib/sound                            # if libsound.a is not there
+
+Then `./rebuild` as before. The serial log (and, without serial, the overlay) says whether the workers started. Without
+the option the kernel still builds and runs, drawing on core 0 like before.
+
+Overlay numbers, top to bottom: fps, console µs per frame (core 0), µs core 0 waited for the workers, busiest worker µs
+per frame, worst frame µs, sound frames dropped, lowest sound queue fill, CPU MHz.

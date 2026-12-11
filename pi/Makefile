@@ -11,7 +11,10 @@ OBJS    = main.o kernel.o $(patsubst %.cpp,%.o,$(wildcard $(CORE)/*.cpp))
 include $(CIRCLEHOME)/Rules.mk
 
 INCLUDE  := $(CIRCLE_STDLIB_INCLUDES) $(INCLUDE)
-LIBS     := $(CIRCLE_STDLIB_LIBS)
+LIBS     := $(CIRCLE_STDLIB_LIBS) $(CIRCLEHOME)/lib/sound/libsound.a
+ifeq ($(wildcard $(CIRCLEHOME)/lib/sound/libsound.a),)
+$(error libsound.a is not built: run  make -C $(CIRCLEHOME)/lib/sound  (with the same Config.mk), then build again)
+endif
 CPPFLAGS += -std=c++17 -Istage/DesktopEmulator -Iinc -O2 -Wno-sign-compare -Wno-unused-parameter
 ifneq ($(wildcard cart.v32),)
 CPPFLAGS += -DEMBED_CART

@@ -1,3 +1,79 @@
-rm -rf ~/src/projects/circle-stdlib.git/samples/v32pi/*.o ~/src/projects/circle-stdlib.git/samples/v32pi/stage
-cd ~/src/projects/v32pi.git
-make pi CIRCLE_STDLIB=~/src/projects/circle-stdlib.git CS=~/src/projects/ComputerSoftware.git CART=~/src/projects/v32roms.git/SpaceInvaders/SpaceInvaders.v32
+#!/usr/bin/env bash
+# Rebuild the v32pi kernel image.
+#
+#   ./rebuild           quick: rebuild v32pi only (what you want after changing v32pi source)
+#   ./rebuild full      also reconfigure and rebuild circle-stdlib/Circle first (needed once for multicore, or
+#                       after changing the configure options below, or after a failed or half-done circle build)
+#   ./rebuild sound     rebuild only Circle's libsound.a, then v32pi (if the link says libsound.a is missing)
+#
+# Optional: SD=/Volumes/NAME ./rebuild   copies kernel_2712.img to that mounted SD card when the build succeeds.
+# Paths and options can be overridden from the environment. The cartridge now normally comes from a USB stick
+# (docs/MEDIA.md); to bake one into the image as a fallback:  CART=~/x.v32 ./rebuild
+set -e
+
+CIRCLE_STDLIB=${CIRCLE_STDLIB:-$HOME/src/projects/circle-stdlib.git}
+CS=${CS:-$HOME/src/projects/ComputerSoftware.git}
+V32PI=${V32PI:-$HOME/src/projects/v32pi.git}
+# CART: a cartridge to bake into the image as a fallback (used only when no cartridge stick is found); empty = none
+CART=${CART-}
+PREFIX=${PREFIX:-aarch64-none-elf-}
+# configure options for circle-stdlib; ARM_ALLOW_MULTI_CORE lets the render workers run on cores 1-3
+CONFIGURE_OPTS=${CONFIGURE_OPTS:--r 5 -p $PREFIX --aarch64 --kernel-max-size 8 -o ARM_ALLOW_MULTI_CORE}
+
+# NDEBUG=1 ./rebuild full  switches Circle's assertions off. A flaky USB device then fails to enumerate quietly instead of
+# halting the machine with an assertion (the price: real driver bugs are no longer caught either).
+if [ -n "$NDEBUG" ]; then CONFIGURE_OPTS="$CONFIGURE_OPTS -o NDEBUG"; fi
+
+JOBS=$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 4)
+MODE=${1:-quick}
+case "$MODE" in quick|full|sound) ;; -h|--help|help) sed -n '2,12p' "$0"; exit 0 ;; *) echo "unknown argument '$MODE' (quick, full, sound)"; exit 2 ;; esac
+
+say() { printf '\n==> %s\n' "$*"; }
+
+# toolchain and host tools
+command -v "${PREFIX}gcc" >/dev/null || { echo "${PREFIX}gcc is not on PATH (Arm GNU Toolchain 15, aarch64-none-elf)"; exit 1; }
+if [ -d /opt/homebrew/opt/gnu-getopt/bin ]; then PATH=/opt/homebrew/opt/gnu-getopt/bin:$PATH; fi   # macOS: BSD getopt ignores options
+
+if [ "$MODE" = full ]; then
+    say "circle-stdlib: clean, configure ($CONFIGURE_OPTS), build"
+    cd "$CIRCLE_STDLIB"
+    make mrproper || true               # fails harmlessly on a tree that was never built
+    mkdir -p build/circle-newlib        # configure expects it to exist (mrproper removes it)
+    # circle-stdlib's configure uses mapfile, which needs bash 4 or newer (macOS ships 3.2): use Homebrew's
+    BASH4=
+    for b in /opt/homebrew/bin/bash /usr/local/bin/bash "$(command -v bash)"; do
+        if [ -x "$b" ] && [ "$("$b" -c 'echo ${BASH_VERSINFO[0]}')" -ge 4 ]; then BASH4=$b; break; fi
+    done
+    [ -n "$BASH4" ] || { echo "need bash 4+ for circle-stdlib's configure: brew install bash"; exit 1; }
+    # shellcheck disable=SC2086
+    "$BASH4" ./configure $CONFIGURE_OPTS
+    make -j"$JOBS"
+    make -C libs/circle/lib/sound
+elif [ "$MODE" = sound ]; then
+    say "circle: libsound.a"
+    make -C "$CIRCLE_STDLIB/libs/circle/lib/sound"
+fi
+
+# sanity checks on the circle-stdlib tree, with the fix spelled out
+if [ ! -f "$CIRCLE_STDLIB/Config.mk" ]; then
+    echo "circle-stdlib is not configured (no Config.mk). Run:  $0 full"; exit 1
+fi
+if ! grep -q ARM_ALLOW_MULTI_CORE "$CIRCLE_STDLIB/Config.mk"; then
+    echo "note: circle-stdlib was configured without ARM_ALLOW_MULTI_CORE: the picture will be drawn on core 0 only."
+    echo "      ('$0 full' reconfigures with it.)"
+fi
+
+say "v32pi"
+rm -rf "$CIRCLE_STDLIB"/samples/v32pi/*.o "$CIRCLE_STDLIB"/samples/v32pi/stage
+cd "$V32PI"
+make pi CIRCLE_STDLIB="$CIRCLE_STDLIB" CS="$CS" CART="$CART"
+
+IMG="$CIRCLE_STDLIB/samples/v32pi/kernel_2712.img"
+if [ ! -f "$IMG" ]; then echo "build finished but $IMG is missing"; exit 1; fi
+say "built $IMG ($(wc -c < "$IMG" | tr -d ' ') bytes)"
+
+if [ -n "$SD" ]; then
+    [ -d "$SD" ] || { echo "SD=$SD is not a mounted folder"; exit 1; }
+    cp "$IMG" "$SD/kernel_2712.img" && sync
+    say "copied to $SD/kernel_2712.img"
+fi
